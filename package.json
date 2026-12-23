@@ -1,0 +1,12 @@
+{
+  "name": "huiguang-studio",
+  "description": "绘光 · 使用自己的 OpenAI API Key 生成和编辑图片",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "start": "node server/main.js",
+    "test": "node --test test/*.test.js"
+  }
+}

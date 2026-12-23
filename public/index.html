@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="绘光，个人 OpenAI 图像创作工作台。文生图、局部编辑、提示词优化与批处理。">
+  <title>绘光 · 图片工作台</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="hg-studio" lang="zh-CN" aria-label="绘光图片工作台">
+  <div class="hg-shell">
+    <header class="hg-top">
+      <div class="hg-brand">
+        <svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="hg-dawn" x1="35%" y1="0%" x2="63%" y2="90%">
+              <stop stop-color="currentColor" style="stop-color:color-mix(in srgb,currentColor 48%,#ffb94d)"/>
+              <stop offset="1" stop-color="currentColor"/>
+            </linearGradient>
+          </defs>
+          <rect x="1" y="1" width="34" height="34" rx="9.5" fill="#fff"/>
+          <path fill="url(#hg-dawn)" fill-rule="evenodd" d="M1 26.6V10.5A9.5 9.5 0 0 1 10.5 1h15A9.5 9.5 0 0 1 35 10.5V16l-5-4.6c-2.4-2.2-5-2.3-7.4.3L17 18c-2.5-2-5.2-2.5-8.2.5ZM15 10a4.2 4.2 0 1 0-8.4 0 4.2 4.2 0 1 0 8.4 0ZM4.55 32.9l9.55-10.1c4.75-4.95 8.45-6.02 11.1-5.95C19.9 20.65 17.4 28.9 13.7 35h-3.2a9.5 9.5 0 0 1-5.95-2.1ZM17.5 35c4.7-10.4 9.9-16.05 14.7-16.1l2.8 2.35v4.25a9.5 9.5 0 0 1-9.5 9.5Z"/>
+        </svg>
+        绘光
+      </div>
+      <nav class="hg-nav" aria-label="主导航">
+        <button data-page="studio" aria-current="page"><i data-i="panels"></i>工作台</button>
+        <button data-page="library"><i data-i="grid"></i>作品库</button>
+        <button data-page="jobs"><i data-i="layers"></i>批处理<span class="hg-dot" hidden></span></button>
+      </nav>
+      <div class="hg-account">
+        <button data-act="balance" aria-label="查询 API 余额" aria-haspopup="dialog"><i data-i="wallet"></i><span><span class="hg-balance-prefix">API </span>余额</span></button>
+        <button class="hg-outline" data-act="key" aria-label="配置 API Key"><i data-i="key"></i><span id="hg-key-name">配置 API Key</span><span id="hg-key-short">Key</span></button>
+        <button class="hg-icon" data-act="theme" aria-label="切换明暗外观" data-tooltip="切换明暗外观"><i data-i="moon"></i></button>
+      </div>
+    </header>
+
+    <div class="hg-desk" data-scene="studio">
+      <section class="hg-settings" aria-label="创作设置">
+        <div class="hg-switch hg-modes" aria-label="创作方式" role="group">
+          <button data-mode="text" aria-pressed="true"><i data-i="picture"></i>文生图</button>
+          <button data-mode="edit" aria-pressed="false"><i data-i="paint"></i>图片编辑</button>
+        </div>
+        <div class="hg-field">
+          <label for="hg-model">图像模型</label>
+          <div class="hg-input hg-model">
+            <i data-i="cube"></i>
+            <select id="hg-model" aria-label="图像模型">
+              <option value="25s">GPT Image 2.5 · Sunburst</option>
+              <option value="25f">GPT Image 2.5 · Flare</option>
+              <option value="26s">GPT Image 2.6 · Sunburst</option>
+              <option value="26f">GPT Image 2.6 · Flare</option>
+              <option value="2">GPT Image 2</option>
+            </select>
+            <i data-i="down"></i>
+          </div>
+        </div>
+        <div class="hg-field">
+          <div class="hg-line"><span class="hg-label">生成渠道</span><span id="hg-savings" class="hg-numeric" hidden></span></div>
+          <div class="hg-pair hg-method" role="group" aria-label="生成渠道">
+            <button data-channel="direct" aria-pressed="true"><i data-i="bolt"></i>实时 API</button>
+            <button data-channel="batch" aria-pressed="false" aria-label="Batch API 批处理，24 小时处理窗口" data-tooltip="Batch API · 24 小时处理窗口"><i data-i="clock"></i>Batch <span class="hg-24">24h</span></button>
+          </div>
+          <div class="hg-hint" id="hg-window" hidden>处理窗口为 24 小时，进度见「批处理」。</div>
+        </div>
+        <div class="hg-field" id="hg-source-field" hidden>
+          <div class="hg-line"><span class="hg-label">原图与参考图</span><button class="hg-small" data-act="pick"><i data-i="plus"></i>添加图片</button></div>
+          <div class="hg-sources">
+            <button class="hg-source" data-act="replace" aria-label="替换原图"><img alt="编辑原图"><span>替换</span></button>
+            <div id="hg-refs"></div>
+            <button data-act="mask" class="hg-outline" aria-pressed="false"><i data-i="brush"></i><span>涂抹蒙版</span></button>
+          </div>
+          <button class="hg-drop" data-act="uploadMain"><i data-i="picture"></i>上传、拖放或粘贴原图</button>
+        </div>
+        <div class="hg-field">
+          <div class="hg-line">
+            <label for="hg-prompt" id="hg-prompt-label">提示词</label>
+            <button class="hg-small" data-act="ideas"><i data-i="dice"></i>换个灵感</button>
+          </div>
+          <div class="hg-prompt-box">
+            <textarea maxlength="32000" id="hg-prompt" rows="4" placeholder="描述你想画的主体、场景和风格…" spellcheck="false"></textarea>
+            <div class="hg-prompt-foot">
+              <button class="hg-small" data-act="enhance"><i data-i="wand"></i><span>优化提示词</span></button>
+              <button class="hg-icon" data-act="clear" aria-label="清空提示词" data-tooltip="清空提示词"><i data-i="trash"></i></button>
+            </div>
+          </div>
+          <div id="hg-extras" hidden></div>
+          <button class="hg-small" data-act="add" hidden><i data-i="plus"></i>添加下一条提示词</button>
+        </div>
+        <div class="hg-field">
+          <div class="hg-line">
+            <span class="hg-label">画面比例</span>
+            <button class="hg-small hg-numeric" data-act="size"><span id="hg-dims">1536 × 1024</span><i data-i="down"></i></button>
+          </div>
+          <div class="hg-ratios" role="group" aria-label="画面比例">
+            <button data-aspect="square"><span style="width:15px;height:15px"></span>1:1</button>
+            <button data-aspect="land" aria-pressed="true"><span style="width:18px;height:12px"></span>3:2</button>
+            <button data-aspect="tall"><span style="width:12px;height:18px"></span>2:3</button>
+            <button data-aspect="wide"><span style="width:20px;height:11px"></span>16:9</button>
+            <button data-aspect="story"><span style="width:11px;height:20px"></span>9:16</button>
+          </div>
+        </div>
+        <div class="hg-pair">
+          <div class="hg-field">
+            <label for="hg-quality">画质</label>
+            <div class="hg-input">
+              <select id="hg-quality"><option>自动</option><option>低</option><option>中</option><option selected>高</option><option>超高</option><option>最高</option></select>
+              <i data-i="down"></i>
+            </div>
+          </div>
+          <div class="hg-field">
+            <span class="hg-label" id="hg-count-label">生成数量</span>
+            <div class="hg-counter" role="group" aria-labelledby="hg-count-label">
+              <button data-act="minus" aria-label="减少一张"><i data-i="minus"></i></button>
+              <output class="hg-numeric" id="hg-count">1</output>
+              <button data-act="plus" aria-label="增加一张"><i data-i="plus"></i></button>
+            </div>
+          </div>
+        </div>
+        <div class="hg-advanced">
+          <button data-act="advanced" aria-expanded="false" aria-controls="hg-more">
+            <i data-i="sliders"></i>高级设置<span class="hg-summary">PNG · 自动背景</span><i data-i="down"></i>
+          </button>
+          <div id="hg-more" hidden>
+            <div class="hg-pair">
+              <div class="hg-field">
+                <label for="hg-format">输出格式</label>
+                <div class="hg-input">
+                  <select id="hg-format"><option>PNG</option><option>WebP</option><option>JPEG</option></select><i data-i="down"></i>
+                </div>
+              </div>
+              <div class="hg-field">
+                <label for="hg-bg">背景</label>
+                <div class="hg-input">
+                  <select id="hg-bg"><option>自动</option><option>不透明</option><option>透明</option></select><i data-i="down"></i>
+                </div>
+              </div>
+            </div>
+            <div class="hg-field" id="hg-compress-field" hidden>
+              <div class="hg-line"><label for="hg-compress">压缩质量</label><output id="hg-percentage">90%</output></div>
+              <input type="range" min="0" max="100" value="90" id="hg-compress">
+            </div>
+            <div class="hg-field" id="hg-complex-field" hidden>
+              <label for="hg-complex">画面复杂度</label>
+              <div class="hg-input"><select id="hg-complex"><option>低</option><option>中</option><option selected>高</option></select><i data-i="down"></i></div>
+            </div>
+            <label class="hg-check" id="hg-stream-field"><input type="checkbox" id="hg-stream" checked>生成时显示渐进预览</label>
+          </div>
+        </div>
+        <div class="hg-submit">
+          <button data-act="estimate" aria-haspopup="dialog">
+            <span class="hg-price-label"><i data-i="receipt"></i>出图费预估</span>
+            <span id="hg-cost" class="hg-numeric" aria-live="polite"></span><i data-i="right"></i>
+          </button>
+          <button id="hg-budget-flag" class="hg-small" data-act="budget" hidden></button>
+          <button class="hg-go" data-act="run"><i data-i="star"></i><span>生成图片</span><kbd>⌘ ↵</kbd></button>
+        </div>
+      </section>
+
+      <section class="hg-results" aria-label="图片预览">
+        <div class="hg-line hg-result-bar">
+          <div class="hg-title"><h2 id="hg-art-title">雨夜末班车</h2><span class="hg-chip" id="hg-badge">示例</span></div>
+          <div class="hg-tools">
+            <button class="hg-icon" data-act="like" aria-label="收藏作品" aria-pressed="false" data-tooltip="收藏"><i data-i="heart"></i></button>
+            <button class="hg-icon" data-act="zoom" aria-label="放大预览" data-tooltip="放大预览"><i data-i="expand"></i></button>
+            <span class="hg-sep"></span>
+            <button class="hg-outline" data-act="download" aria-label="下载图片"><i data-i="download"></i>下载</button>
+          </div>
+        </div>
+        <div class="hg-canvas">
+          <div id="hg-picture">
+            <img id="hg-image" alt="雨夜里，红雨衣女孩等候亮着暖黄色车灯的列车">
+            <svg id="hg-ink" preserveAspectRatio="none" viewBox="0 0 1000 666.67" aria-label="蒙版涂抹区" hidden></svg>
+          </div>
+          <div id="hg-busy" hidden><span class="hg-spinner"></span><span id="hg-loading">正在生成…</span><button class="hg-outline" data-act="stop">停止等待</button></div>
+          <div id="hg-status" role="status" hidden></div>
+        </div>
+        <div id="hg-maskbar" hidden>
+          <label for="hg-brush">画笔</label><input type="range" id="hg-brush" min="14" max="140" value="64"><button class="hg-small" data-act="undo"><i data-i="undo"></i>撤销</button><button class="hg-outline" data-act="done">完成</button>
+        </div>
+        <div id="hg-selection" hidden></div>
+        <div id="hg-compare-source" hidden>
+          <button class="hg-outline" data-act="original">查看编辑前原图</button>
+          <button class="hg-outline" data-act="nextEdit">以结果继续编辑</button>
+        </div>
+        <div class="hg-line hg-description">
+          <div class="hg-meta hg-numeric"><span id="hg-outsize">1536 × 1024</span><b>·</b><span id="hg-outquality">高画质</span><b>·</b><span id="hg-outtype">PNG</span></div>
+          <div class="hg-edits">
+            <button class="hg-outline" data-act="again"><i data-i="redo"></i><span>重新生成</span></button>
+            <button class="hg-outline" data-act="edit"><i data-i="paint"></i>继续编辑</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="hg-recent" aria-label="最近作品">
+        <div class="hg-line">
+          <h3>最近作品</h3>
+          <button class="hg-small" data-page="library">查看全部<i data-i="right"></i></button>
+        </div>
+        <div id="hg-strip"></div>
+      </section>
+    </div>
+
+    <section class="hg-page" data-scene="library" hidden>
+      <div class="hg-line hg-page-heading">
+        <h2 id="hg-library-name">作品库</h2>
+        <div class="hg-switch" id="hg-filters"><button data-filter="all" aria-pressed="true">全部</button><button data-filter="liked"><i data-i="heart"></i>收藏</button></div>
+        <button class="hg-outline" data-act="back" hidden><i data-i="left"></i>返回</button>
+      </div>
+      <div class="hg-hint" id="hg-pick-tip" hidden>选择一张作品，或从设备上传 PNG、JPEG、WebP 图片。</div>
+      <button class="hg-outline" data-act="upload" hidden><i data-i="plus"></i>从设备上传</button>
+      <p class="hg-hint" id="hg-storage-note">作品和收藏只存于当前浏览器。清除网站数据前请先下载。</p>
+      <div id="hg-library"></div>
+    </section>
+    <section class="hg-page" data-scene="jobs" hidden>
+      <div class="hg-line hg-page-heading"><h2>批处理</h2><button class="hg-strong" data-act="newjob"><i data-i="plus"></i>新建批次</button></div>
+      <div class="hg-note"><i data-i="clock"></i><span>Batch API 的处理窗口为 24 小时。任务可能提前完成，超时后仍可下载已完成的图片。</span></div>
+      <div class="hg-batch-actions">
+        <button class="hg-outline" data-act="refresh"><i data-i="redo"></i>刷新进度</button>
+        <button class="hg-outline" data-act="restore">通过 ID 找回批次</button>
+      </div>
+      <div id="hg-jobs"></div>
+    </section>
+    <section class="hg-page hg-large" data-scene="large" hidden>
+      <div class="hg-line hg-page-heading"><button class="hg-outline" data-act="back"><i data-i="left"></i>返回工作台</button><h3 id="hg-large-name"></h3><button class="hg-outline" data-act="download"><i data-i="download"></i>下载</button></div>
+      <div class="hg-large-frame"><img id="hg-full" alt="放大查看示例图"></div>
+    </section>
+  </div>
+  <input type="file" accept="image/png,image/jpeg,image/webp" id="hg-file" hidden>
+  <div id="hg-toast" role="status" aria-live="polite" hidden></div>
+  <div id="hg-overlay" hidden>
+    <div class="hg-dialog" role="dialog" aria-modal="true" aria-labelledby="hg-dialog-title">
+      <div class="hg-line">
+        <h2 id="hg-dialog-title"></h2>
+        <button data-act="close" class="hg-icon" aria-label="关闭"><i data-i="close"></i></button>
+      </div>
+      <div data-overlay="key" hidden>
+        <p class="hg-hint" id="hg-session-info"></p>
+        <label for="hg-token">OpenAI API Key</label>
+        <div class="hg-input hg-secret"><i data-i="key"></i><input id="hg-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…" maxlength="500"></div>
+        <p class="hg-hint">请仅在自己信任的实例上使用。密钥只在本服务内存中保留，空闲 60 分钟后失效。不会写入浏览器存储或项目文件。</p>
+        <label id="hg-restricted-field" class="hg-check" hidden><input type="checkbox" id="hg-restricted">按受限密钥连接，跳过模型列表权限检查</label>
+        <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">获取 API Key<i data-i="external"></i></a>
+        <button class="hg-strong" data-act="connect">验证并连接</button>
+        <button class="hg-outline" data-act="disconnect" hidden>断开连接并清除密钥</button>
+      </div>
+      <div data-overlay="enhance" hidden>
+        <div class="hg-field"><label for="hg-style">优化方式</label>
+          <div class="hg-input"><select id="hg-style">
+            <option value="refine">智能润色</option><option value="detail">专业扩写</option>
+            <option value="english">翻译为英文</option><option value="describe">从当前图片反推提示词</option>
+          </select><i data-i="down"></i></div>
+        </div>
+        <div class="hg-field"><label for="hg-text-model">文本模型</label>
+          <div class="hg-input"><select id="hg-text-model"></select><i data-i="down"></i></div>
+        </div>
+        <div class="hg-field"><label for="hg-instructions">补充要求（可选）</label>
+          <textarea id="hg-instructions" maxlength="2000" placeholder="例如：保留构图，强调自然光与材质。" rows="3"></textarea>
+        </div>
+        <p class="hg-hint" id="hg-opt-note"></p>
+        <button class="hg-strong" data-act="optimize">开始优化</button>
+      </div>
+      <div data-overlay="estimate" hidden>
+        <div class="hg-bill-total">
+          <div class="hg-line"><span>预计图片输出费</span><span id="hg-tier"></span></div>
+          <div id="hg-total" class="hg-numeric"></div>
+          <div id="hg-quote-model"><span></span><span></span></div>
+        </div>
+        <div class="hg-price-lines hg-numeric">
+          <div class="hg-line"><span>画面设置</span><span id="hg-quote-params"></span></div>
+          <div class="hg-line"><span>单张输出</span><span id="hg-quote-tokens"></span></div>
+          <div class="hg-line"><span>输出费率</span><span id="hg-quote-rate"></span></div>
+          <div class="hg-line"><span>单张费用</span><span id="hg-unit"></span></div>
+          <div class="hg-line"><span>生成数量</span><span id="hg-requests"></span></div>
+        </div>
+        <div class="hg-line" id="hg-compare"><span></span><strong></strong></div>
+        <p class="hg-hint" id="hg-excluded"></p>
+        <div class="hg-line hg-modal-footer">
+          <a href="https://developers.openai.com/api/docs/guides/image-generation/#calculating-costs" target="_blank" rel="noopener noreferrer">官方估算规则<i data-i="external"></i></a>
+          <button class="hg-outline" data-act="close">知道了</button>
+        </div>
+      </div>
+      <div data-overlay="balance" hidden>
+        <p>普通 API Key 无法读取组织余额。请登录 OpenAI，选择密钥所属的组织，查看当前可用额度。</p>
+        <a class="hg-billing-link" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer"><i data-i="wallet"></i>前往 OpenAI 查询余额<i data-i="external"></i></a>
+        <div class="hg-line hg-billing-sub">
+          <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer">赠送额度与有效期<i data-i="external"></i></a>
+          <a href="https://platform.openai.com/analytics/usage" target="_blank" rel="noopener noreferrer">查看用量<i data-i="external"></i></a>
+        </div>
+        <div class="hg-field hg-balance-record">
+          <div class="hg-line"><label for="hg-funds">手动记录余额（可选）</label><button class="hg-small" data-act="forget" hidden>清除记录</button></div>
+          <div class="hg-line">
+            <div class="hg-input hg-funds-input"><span>$</span><input id="hg-funds" type="number" min="0" step="any" autocomplete="off" inputmode="decimal" placeholder="0.00" aria-label="手动记录的美元余额"><span>USD</span></div>
+            <button class="hg-strong" data-act="remember">记录</button>
+          </div>
+          <p id="hg-funds-error" class="hg-warning" role="alert" hidden>请输入非负的美元金额。</p>
+          <p class="hg-hint" id="hg-record-info"></p>
+        </div>
+      </div>
+      <div data-overlay="size" hidden>
+        <div class="hg-pair">
+          <div class="hg-field"><label for="hg-width">宽度（px）</label><input type="number" min="16" max="3840" step="16" id="hg-width"></div>
+          <div class="hg-field"><label for="hg-height">高度（px）</label><input type="number" min="16" max="3840" step="16" id="hg-height"></div>
+        </div>
+        <div class="hg-hint" id="hg-size-hint" aria-live="polite">宽高均为 16 的倍数，最长边不超过 3840 px。</div>
+        <div class="hg-pair"><button class="hg-outline" data-act="auto">自动尺寸</button><button class="hg-strong" data-act="apply">应用尺寸</button></div>
+      </div>
+      <div data-overlay="restore" hidden>
+        <label for="hg-batch-id">绘光批次 ID</label>
+        <div class="hg-input"><input id="hg-batch-id" placeholder="batch_…" maxlength="166" autocomplete="off"></div>
+        <p class="hg-hint">使用同一 OpenAI 项目找回状态和未过期的文件。未保存在本机的原始提示词无法恢复。</p>
+        <button class="hg-strong" data-act="retrieve">查询批次</button>
+      </div>
+      <div data-overlay="job" hidden>
+        <div id="hg-job-report"></div>
+        <button data-act="jobresult" class="hg-strong">导入结果到作品库</button>
+        <button data-act="zip" class="hg-outline">下载 ZIP</button>
+        <button data-act="cancelJob" class="hg-outline">取消批次</button>
+        <button data-act="forgetJob" class="hg-small">移除本地记录</button>
+      </div>
+      <p id="hg-dialog-error" role="alert" hidden></p>
+    </div>
+  </div>
+  <div id="hg-photos" hidden>
+    <img alt="雨夜末班车" src="/art/0.webp">
+    <img alt="橘子与海" src="/art/1.webp">
+    <img alt="银色廓形" src="/art/2.webp">
+    <img alt="星际机库" src="/art/3.webp">
+    <img alt="日出花田" src="/art/4.webp">
+    <img alt="血橙挞" src="/art/5.webp">
+    <img alt="轨道之城" src="/art/6.webp">
+    <img alt="森林小友" src="/art/7.webp">
+  </div>
+</div>
+</body>
+</html>

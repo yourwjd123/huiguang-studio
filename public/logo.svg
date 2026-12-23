@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" color="#e8502f" viewBox="0 0 36 36" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="hg-dawn" x1="35%" y1="0%" x2="63%" y2="90%">
+              <stop stop-color="currentColor" style="stop-color:color-mix(in srgb,currentColor 48%,#ffb94d)"/>
+              <stop offset="1" stop-color="currentColor"/>
+            </linearGradient>
+          </defs>
+          <rect x="1" y="1" width="34" height="34" rx="9.5" fill="#fff"/>
+          <path fill="url(#hg-dawn)" fill-rule="evenodd" d="M1 26.6V10.5A9.5 9.5 0 0 1 10.5 1h15A9.5 9.5 0 0 1 35 10.5V16l-5-4.6c-2.4-2.2-5-2.3-7.4.3L17 18c-2.5-2-5.2-2.5-8.2.5ZM15 10a4.2 4.2 0 1 0-8.4 0 4.2 4.2 0 1 0 8.4 0ZM4.55 32.9l9.55-10.1c4.75-4.95 8.45-6.02 11.1-5.95C19.9 20.65 17.4 28.9 13.7 35h-3.2a9.5 9.5 0 0 1-5.95-2.1ZM17.5 35c4.7-10.4 9.9-16.05 14.7-16.1l2.8 2.35v4.25a9.5 9.5 0 0 1-9.5 9.5Z"/>
+        </svg>
