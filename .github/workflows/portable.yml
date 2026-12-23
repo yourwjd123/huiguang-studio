@@ -1,0 +1,43 @@
+name: Build local launchers
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release version and run offline tests
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          npm test
+      - name: Build and verify all launchers
+        run: |
+          npm ci --prefix packaging --no-audit --no-fund
+          npm run build --prefix packaging
+          cd packaging/dist
+          sha256sum --check SHA256SUMS.txt
+          for archive in *.zip; do unzip -t "$archive"; done
+          tar -xzf *Linux-x64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/Huiguang-Studio" --version
+      - name: Attach files only to an existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release upload "$GITHUB_REF_NAME" packaging/dist/*
