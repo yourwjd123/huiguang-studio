@@ -1179,12 +1179,12 @@ setInterval(() => {
   if (!document.hidden && state.scene === 'jobs' && connected && el('overlay').hidden) refresh().catch(report)
 }, 60000)
 
-let desktopChannel, heartbeat
+let desktopChannel, desktopView
 function showStopped() {
   connected = false
   state.scene = 'stopped'
   el('token').value = ''
-  clearInterval(heartbeat)
+  desktopView?.abort()
   desktopChannel?.close()
   document.title = '已退出绘光'
   const panel = make('main', 'hg-stopped')
@@ -1206,8 +1206,35 @@ function desktopControls(version) {
       if (event.data === 'quit') showStopped()
     }
   }
-  // This heartbeat only keeps the local process alive, never the API key.
-  heartbeat = setInterval(() => request('desktop/ping').catch(() => {}), 30000)
+  // Share one long-lived connection across tabs to leave the browser's other
+  // HTTP/1.1 slots available for images and API requests. A reload can reconnect.
+  function connectView() {
+    if (state.scene === 'stopped') return
+    desktopView?.abort()
+    desktopView = new AbortController()
+    const { signal } = desktopView
+    const watch = async () => {
+      while (!signal.aborted) {
+        try {
+          await streaming('desktop/watch', {}, () => {}, signal)
+          return
+        } catch (err) {
+          if (signal.aborted || err.status) return
+          await new Promise((resolve) => setTimeout(resolve, 350))
+        }
+      }
+    }
+    if (navigator.locks) {
+      navigator.locks.request('huiguang-desktop', { signal }, watch).catch(() => {
+        if (!signal.aborted) watch()
+      })
+    } else watch()
+  }
+  window.addEventListener('pagehide', () => desktopView?.abort())
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) connectView()
+  })
+  connectView()
 }
 
 async function action(name, b) {
@@ -1556,6 +1583,10 @@ async function init() {
   selectArt('s0')
   recent()
   session({ connected: false })
+  const loadSession = request('session').then((status) => {
+    session(status)
+    if (status.desktopVersion) desktopControls(status.desktopVersion)
+  }).catch(report)
   try {
     const [saved, storedJobs] = await Promise.all([db.all('art'), db.all('jobs')])
     for (const work of saved) insert(work)
@@ -1566,8 +1597,6 @@ async function init() {
   } catch {
     storageWarning()
   }
-  const status = await request('session')
-  session(status)
-  if (status.desktopVersion) desktopControls(status.desktopVersion)
+  await loadSession
 }
 init().catch(report)

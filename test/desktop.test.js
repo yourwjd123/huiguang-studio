@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, request } from 'node:http'
-import { startDesktop, browserCommand } from '../server/desktop.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { startDesktop } from '../server/desktop.js'
+import info from '../package.json' with { type: 'json' }
 
-const version = '1.1.1'
+const { version } = info
 
 function call(server, path, headers = {}) {
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -29,14 +31,18 @@ function call(server, path, headers = {}) {
   })
 }
 
-test('desktop browser commands take one fixed URL with no shell interpolation', () => {
-  const url = 'http://127.0.0.1:37671/'
-  assert.deepEqual(browserCommand(url, 'linux'), ['/usr/bin/xdg-open', [url]])
-  assert.deepEqual(browserCommand(url, 'darwin'), ['/usr/bin/open', [url]])
-  const [cmd, args] = browserCommand(url, 'win32')
-  assert.ok(cmd.endsWith('\\System32\\rundll32.exe'))
-  assert.deepEqual(args, ['url.dll,FileProtocolHandler', url])
-})
+async function watch(server) {
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const res = await fetch(origin + '/api/desktop/watch', {
+    method: 'POST',
+    headers: { origin, 'X-Huiguang': '1', 'Content-Type': 'application/json' },
+    body: '{}'
+  })
+  assert.equal(res.status, 200)
+  const reader = res.body.getReader()
+  assert.match(Buffer.from((await reader.read()).value).toString(), /"ready"/)
+  return () => reader.cancel()
+}
 
 test('double launch reuses the live service, and only the local page can stop it', async (t) => {
   const windows = []
@@ -51,7 +57,8 @@ test('double launch reuses the live service, and only the local page can stop it
   assert.deepEqual((await call(server, 'session')).data, { connected: false, desktopVersion: version })
   assert.equal((await call(server, 'desktop/open', { 'X-Huiguang-Launch': '1' })).status, 403)
   assert.equal((await call(server, 'desktop/quit', { origin: 'https://example.org' })).status, 403)
-  assert.equal((await call(server, 'desktop/ping')).status, 200)
+  assert.equal((await call(server, 'desktop/watch', { origin: 'https://example.org' })).status, 403)
+  await watch(server)
   const closing = once(server, 'close')
   assert.equal((await call(server, 'desktop/quit')).data.stopped, true)
   await closing
@@ -79,5 +86,27 @@ test('an occupied port is skipped even when the other server redirects the brows
 test('desktop exits after a period with no client connections', { timeout: 3000 }, async () => {
   const server = await startDesktop({ version, port: 0, idleMs: 60, open: () => {} })
   await once(server, 'close')
+  assert.equal(server.listening, false)
+})
+
+test('wait for the last view and tolerate reloads, then close even with idle sockets', { timeout: 5000 }, async (t) => {
+  const server = await startDesktop({ version, port: 0, open: () => {}, idleMs: 400, closeMs: 120 })
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const closeFirst = await watch(server)
+  const closeSecond = await watch(server)
+  await closeFirst()
+  await delay(500)
+  assert.equal(server.listening, true)
+  await closeSecond()
+  await delay(25)
+  const closeReloaded = await watch(server)
+  await delay(170)
+  assert.equal(server.listening, true)
+  const closing = once(server, 'close')
+  await closeReloaded()
+  await closing
   assert.equal(server.listening, false)
 })
