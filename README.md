@@ -4,24 +4,17 @@
 
 ![绘光工作台。左侧是模型、提示词和出图费预估，右侧是预览、编辑和最近作品](docs/workspace.png)
 
-## 下载一键启动版
+## Windows x64 一键启动
 
-从 [GitHub Releases](https://github.com/yourwjd123/huiguang-studio/releases/latest) 的 **Assets** 中下载适合电脑的文件。启动程序已经包含运行环境和全部界面资源，无需自行安装 Node.js、npm 或其他开发工具。GitHub 自动提供的 Source code 压缩包供开发者使用。
+**[下载 Windows x64 版](https://github.com/yourwjd123/huiguang-studio/releases/latest)**。在最新版本的 Assets 中选择以 `Windows-x64.exe` 结尾的文件。适用于使用 Intel 或 AMD 64 位处理器的 Windows 10 和 Windows 11 电脑。程序已包含 Node.js 和全部界面资源，无需安装开发工具。
 
-| 电脑 | 下载文件后缀 | 启动方法 |
-| --- | --- | --- |
-| Windows 10 / 11，Intel 或 AMD 处理器 | `Windows-x64.exe` | 双击文件，使用期间保留启动窗口 |
-| Windows on Arm | `Windows-arm64.exe` | 双击文件 |
-| Mac，Apple 芯片（M 系列） | `macOS-arm64.zip` | 解压后双击 `Huiguang Studio.app` |
-| Mac，Intel 芯片 | `macOS-x64.zip` | 解压后双击 `Huiguang Studio.app` |
-| Linux 桌面 | `Linux-x64.tar.gz` 或 `Linux-arm64.tar.gz` | 解压后双击 `Huiguang-Studio`，选择运行 |
+1. 双击下载的 `.exe`，保留启动窗口。默认浏览器会自动打开绘光。
+2. 点击右上角「配置 API Key」。出图和提示词优化需要联网并使用你自己的 OpenAI API 额度。
+3. 使用完毕后，点击右上角电源按钮退出并清除本次会话的密钥。已保存的作品会留在当前浏览器。
 
-启动后默认浏览器会打开绘光。点击右上角「配置 API Key」即可开始。出图和提示词优化需要联网及自己的 OpenAI API 额度。退出时点击右上角电源按钮，已导入的作品仍会保存在当前浏览器。关闭所有工作台标签页后，服务也会在空闲约 5 分钟后退出。
+程序仅监听本机 `127.0.0.1`。若浏览器未自动打开，请复制启动窗口中的地址，默认是 [http://127.0.0.1:37671](http://127.0.0.1:37671)。端口被其他软件占用时会切换到后续端口。作品库按浏览器和地址区分。关闭所有工作台标签页后，服务也会在空闲约 5 分钟后退出。
 
-- 仅监听本机 `127.0.0.1`，通常是 [http://127.0.0.1:37671](http://127.0.0.1:37671)。端口被其他应用占用时会自动换用后续端口。浏览器按地址和端口区分作品库，换端口后可能看不到之前的作品。
-- macOS 要求 13.5 或更高版本。Linux 需要 glibc 2.28 或更新版本、libatomic、桌面浏览器及 xdg-open。若文件管理器未保留执行权限，可在文件属性中勾选允许执行。
-- Windows 程序未使用商业代码签名证书，macOS 应用采用本地签名，未经 Apple 公证。初次打开时系统可能显示安全提示。请从本仓库的发布页下载，可通过同一版本的 `SHA256SUMS.txt` 核对文件。
-- 启动程序支持 `--version`、`--license` 和 `--no-open`（手动打开浏览器）。自行构建请参考[打包说明](packaging/README.md)。
+Windows 程序未使用商业代码签名证书，首次运行时系统可能显示未知发布者提示。请从本仓库的发布页下载，按发布说明核对 SHA-256。程序支持 `--version`、`--license` 和 `--no-open`（手动打开浏览器）。自行构建请参考[打包说明](packaging/README.md)。
 
 ## 从源码启动
 

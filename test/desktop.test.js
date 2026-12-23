@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { createServer, request } from 'node:http'
 import { startDesktop, browserCommand } from '../server/desktop.js'
 
-const version = '1.1.0'
+const version = '1.1.1'
 
 function call(server, path, headers = {}) {
   const origin = 'http://127.0.0.1:' + server.address().port

@@ -41,27 +41,3 @@ export function windowsResources(path, version) {
   if (!blob(entries).equals(blob(result))) throw new Error('Windows SEA payload changed')
   writeFileSync(path, output)
 }
-
-export function macIcon(path) {
-  const chunk = (type, data) => {
-    const header = Buffer.alloc(8)
-    header.write(type)
-    header.writeUInt32BE(data.length + 8, 4)
-    return Buffer.concat([header, data])
-  }
-  const sizes = {
-    icp4: 16,
-    icp5: 32,
-    icp6: 64,
-    ic07: 128,
-    ic08: 256,
-    ic09: 512,
-    ic10: 1024,
-    ic11: 32,
-    ic12: 64,
-    ic13: 256,
-    ic14: 512
-  }
-  const parts = Object.entries(sizes).map(([id, size]) => chunk(id, png(size)))
-  writeFileSync(path, chunk('icns', Buffer.concat(parts)))
-}

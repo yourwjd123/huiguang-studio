@@ -1,4 +1,4 @@
-name: Build local launchers
+name: Windows x64 release
 on:
   push:
     tags: ['v*.*.*']
@@ -11,9 +11,12 @@ jobs:
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      filename: ${{ steps.build.outputs.filename }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,53 +25,46 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check release version and run offline tests
+      - name: Check version and run offline tests
         run: |
           test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
           npm test
-      - name: Build and verify all launchers
+      - name: Build only the Windows x64 executable
+        id: build
         run: |
           npm ci --prefix packaging --no-audit --no-fund
-          npm run build --prefix packaging
+          npm run build --prefix packaging -- win-x64
+          file="Huiguang-Studio-${GITHUB_REF_NAME#v}-Windows-x64.exe"
           cd packaging/dist
-          sha256sum --check SHA256SUMS.txt
-          for archive in *.zip; do unzip -t "$archive"; done
-          tar -xzf *Linux-x64.tar.gz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/Huiguang-Studio" --version
-      - name: Attach files only to an existing draft
+          test -f "$file"
+          echo "filename=$file" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload the executable to the draft
         env:
           GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.build.outputs.filename }}
         run: |
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
-          gh release upload "$GITHUB_REF_NAME" packaging/dist/*
+          gh release upload "$GITHUB_REF_NAME" "packaging/dist/$FILE"
 
   verify:
     needs: package
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-2025, file: Windows-x64.exe }
-          - { os: windows-11-arm, file: Windows-arm64.exe }
-          - { os: macos-15, file: macOS-arm64.zip }
-          - { os: macos-15-intel, file: macOS-x64.zip }
-          - { os: ubuntu-24.04, file: Linux-x64.tar.gz }
-          - { os: ubuntu-24.04-arm, file: Linux-arm64.tar.gz }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2025
     timeout-minutes: 8
-    # GitHub limits access to drafts to users with push access. Only the
-    # download step receives the temporary token, never the binary being tested.
+    # GitHub restricts draft downloads to accounts with push access.
+    # Only the download step receives the token, never the tested binary.
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch release package and checksums
-        shell: bash
+      - name: Download the Windows x64 release from GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ matrix.file }}
-        run: gh release download "$GITHUB_REF_NAME" --pattern "*-$PACKAGE" --pattern "SHA256SUMS.txt" --dir downloaded
-      - name: Verify native launcher
-        run: node packaging/smoke.mjs downloaded
+          FILE: ${{ needs.package.outputs.filename }}
+        run: gh release download "$env:GITHUB_REF_NAME" --pattern "$env:FILE" --dir downloaded
+      - name: Check SHA-256 and test the launcher on Windows x64
+        env:
+          EXPECTED_SHA256: ${{ needs.package.outputs.digest }}
+        run: node packaging/smoke.mjs downloaded "$env:EXPECTED_SHA256"

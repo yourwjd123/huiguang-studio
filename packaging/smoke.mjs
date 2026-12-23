@@ -9,31 +9,17 @@ import { tmpdir } from 'node:os'
 
 const dir = resolve(process.argv[2])
 const stage = mkdtempSync(join(tmpdir(), 'Huiguang Studio '))
-const files = readdirSync(dir).filter((name) => name.startsWith('Huiguang-Studio-'))
+const files = readdirSync(dir).filter((name) => /^Huiguang-Studio-[0-9.]+-Windows-x64\.exe$/.test(name))
 assert.equal(files.length, 1)
-const file = files[0],
-  archive = join(dir, file)
-const hash = createHash('sha256').update(readFileSync(archive)).digest('hex')
-assert.ok(
-  readFileSync(join(dir, 'SHA256SUMS.txt'), 'utf8')
-    .split(/\r?\n/)
-    .includes(hash + '  ' + file)
-)
+const file = files[0]
+const binary = join(dir, file)
+const hash = createHash('sha256').update(readFileSync(binary)).digest('hex')
+assert.equal(hash, process.argv[3], 'Downloaded file differs from the build')
 console.log(file, hash)
-let binary = archive
-if (process.platform === 'darwin') {
-  execFileSync('ditto', ['-x', '-k', archive, stage])
-  const app = join(stage, 'Huiguang Studio.app')
-  execFileSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app], { stdio: 'inherit' })
-  binary = join(app, 'Contents', 'MacOS', 'Huiguang')
-} else if (process.platform === 'linux') {
-  execFileSync('tar', ['-xzf', archive, '-C', stage])
-  binary = join(stage, 'Huiguang-Studio')
-}
 const opts = { cwd: stage, encoding: 'utf8', timeout: 20000 }
 const version = execFileSync(binary, ['--version'], opts).trim()
 console.log(version)
-assert.ok(version.includes(file.includes('-arm64.') ? '-arm64)' : '-x64)'))
+assert.equal(version, 'Huiguang Studio ' + file.split('-')[2] + ' (win32-x64)')
 const child = spawn(binary, ['--no-open'], { cwd: stage, stdio: ['ignore', 'pipe', 'inherit'] })
 const done = once(child, 'exit')
 const timeout = setTimeout(() => child.kill(), 30000)
