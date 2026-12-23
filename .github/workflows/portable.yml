@@ -1,4 +1,4 @@
-name: Windows x64 release
+name: Windows x64 Lite release
 on:
   push:
     tags: ['v*.*.*']
@@ -30,35 +30,23 @@ jobs:
         run: |
           npm ci --prefix packaging --no-audit --no-fund
           if ($LASTEXITCODE) { throw 'Dependency install failed' }
-          $version = node -p "require('./package.json').version"
-          if ($version -eq '1.2.0') {
-            node packaging/build.mjs win-x64 --include-full
-          } else {
-            node packaging/build.mjs win-x64
-          }
+          node packaging/build.mjs win-x64
       - name: Verify first setup and automatic shutdown on Windows x64
-        run: |
-          $version = node -p "require('./package.json').version"
-          if ($version -eq '1.2.0') {
-            node packaging/smoke.mjs packaging/dist --include-full
-          } else {
-            node packaging/smoke.mjs packaging/dist
-          }
-      - name: Upload only tested files and check the draft downloads
+        run: node packaging/smoke.mjs packaging/dist
+      - name: Upload only the verified Lite executable and check the draft download
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           if ((gh release view $tag --json isDraft --jq .isDraft) -ne 'true') { throw 'Draft required' }
-          $files = Get-ChildItem -Path packaging/dist -Filter '*-Windows-x64.exe'
-          foreach ($file in $files) {
-            gh release upload $tag $file.FullName
-            if ($LASTEXITCODE) { throw 'Upload failed' }
-            gh release download $tag --pattern $file.Name --dir downloaded
-            if ($LASTEXITCODE) { throw 'Download failed' }
-            $original = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
-            $download = (Get-FileHash "downloaded/$($file.Name)" -Algorithm SHA256).Hash
-            if ($original -ne $download) { throw 'SHA-256 mismatch' }
-            Write-Host $file.Name $download
-          }
+          $name = "Huiguang-Studio-Lite-$($tag.Substring(1))-Windows-x64.exe"
+          $file = "packaging/dist/$name"
+          gh release upload $tag $file
+          if ($LASTEXITCODE) { throw 'Upload failed' }
+          gh release download $tag --pattern $name --dir downloaded
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $original = (Get-FileHash $file -Algorithm SHA256).Hash
+          $download = (Get-FileHash "downloaded/$name" -Algorithm SHA256).Hash
+          if ($original -ne $download) { throw 'SHA-256 mismatch' }
+          Write-Host $name $download

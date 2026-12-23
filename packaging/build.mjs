@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -10,9 +10,7 @@ import info from '../package.json' with { type: 'json' }
 
 const { version } = info
 const args = process.argv.slice(2)
-if (args.some((arg) => !['win-x64', '--include-full'].includes(arg))) throw new Error('Only win-x64 is supported')
-const full = args.includes('--include-full')
-if (full && version !== '1.2.0') throw new Error('Only v1.2.0 includes the last offline package')
+if (args.some((arg) => arg !== 'win-x64')) throw new Error('Only Windows x64 Lite is supported')
 const work = resolve(process.env.HUIGUANG_BUILD || join(import.meta.dirname, '.build'))
 const output = join(import.meta.dirname, 'dist')
 mkdirSync(work, { recursive: true })
@@ -60,25 +58,12 @@ internal static class BuildInfo {
 }
 `)
 copyFileSync(join(import.meta.dirname, 'Launcher.cs'), join(stage, 'Launcher.cs'))
-function compile(lite) {
-  const name = 'Huiguang-Studio-' + (lite ? 'Lite-' : '') + version + '-Windows-x64.exe'
-  const binary = join(stage, name)
-  execFileSync(compiler, [
-    '-nologo', '-target:winexe', '-platform:x64', '-optimize+', '-codepage:65001',
-    '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', '-r:System.IO.Compression.dll',
-    '-win32icon:studio.ico', '-resource:app.mjs.gz,StudioApp', '-out:' + name,
-    ...(lite ? [] : ['-resource:node.zip,NodeArchive']), 'BuildInfo.cs', 'Launcher.cs'
-  ], { cwd: stage, stdio: 'inherit' })
-  copyFileSync(binary, join(output, name))
-  console.log(name, hash(readFileSync(binary)))
-}
-compile(true)
-if (full) {
-  const archive = join(work, nodeFolder + '.zip')
-  if (!existsSync(archive) || hash(readFileSync(archive)) !== runtime.zipSha256) {
-    execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '300', url, '-o', archive], { stdio: 'inherit' })
-  }
-  if (hash(readFileSync(archive)) !== runtime.zipSha256) throw new Error('Invalid Node archive')
-  copyFileSync(archive, join(stage, 'node.zip'))
-  compile(false)
-}
+const name = 'Huiguang-Studio-Lite-' + version + '-Windows-x64.exe'
+const binary = join(stage, name)
+execFileSync(compiler, [
+  '-nologo', '-target:winexe', '-platform:x64', '-optimize+', '-codepage:65001',
+  '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', '-r:System.IO.Compression.dll',
+  '-win32icon:studio.ico', '-resource:app.mjs.gz,StudioApp', '-out:' + name, 'BuildInfo.cs', 'Launcher.cs'
+], { cwd: stage, stdio: 'inherit' })
+copyFileSync(binary, join(output, name))
+console.log(name, hash(readFileSync(binary)))
