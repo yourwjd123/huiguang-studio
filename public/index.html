@@ -35,6 +35,7 @@
         <button data-act="balance" aria-label="查询 API 余额" aria-haspopup="dialog"><i data-i="wallet"></i><span><span class="hg-balance-prefix">API </span>余额</span></button>
         <button class="hg-outline" data-act="key" aria-label="配置 API Key"><i data-i="key"></i><span id="hg-key-name">配置 API Key</span><span id="hg-key-short">Key</span></button>
         <button class="hg-icon" data-act="theme" aria-label="切换明暗外观" data-tooltip="切换明暗外观"><i data-i="moon"></i></button>
+        <button class="hg-icon" data-act="quit" aria-label="退出本地工作台" data-tooltip="退出本地工作台" hidden><i data-i="power"></i></button>
       </div>
     </header>
 
@@ -246,6 +247,7 @@
         <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">获取 API Key<i data-i="external"></i></a>
         <button class="hg-strong" data-act="connect">验证并连接</button>
         <button class="hg-outline" data-act="disconnect" hidden>断开连接并清除密钥</button>
+        <a id="hg-license" href="/node-license.txt" target="_blank" rel="noopener noreferrer" hidden></a>
       </div>
       <div data-overlay="enhance" hidden>
         <div class="hg-field"><label for="hg-style">优化方式</label>

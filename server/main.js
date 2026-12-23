@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
+import { isSea, getAsset } from 'node:sea'
 import { Failure } from './requests.js'
 import { createProvider } from './openai.js'
 
@@ -42,7 +43,7 @@ function checkOrigin(req, publicOrigin) {
   throw new Failure('请通过本机地址访问，或在服务端设置已受保护的 HTTPS 站点地址。', 403)
 }
 
-export function studio({ transport = fetch, publicOrigin = '', now = Date.now } = {}) {
+export function studio({ transport = fetch, publicOrigin = '', now = Date.now, desktop } = {}) {
   const sessions = new Map()
   function purge() {
     for (const [id, s] of sessions) if (now() - s.used >= ttl) sessions.delete(id)
@@ -69,10 +70,30 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now } 
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60 * 1000)])
     let active
     try {
+      // A second launch asks the running copy to open its own URL. Never
+      // navigate to an arbitrary listener occupying our preferred port.
+      if (desktop && req.method === 'POST' && path === '/api/desktop/open') {
+        if (
+          req.headers.origin ||
+          req.headers['sec-fetch-site'] ||
+          req.headers['x-huiguang-launch'] !== '1' ||
+          req.socket.remoteAddress !== '127.0.0.1'
+        )
+          throw new Failure('仅允许本机启动器调用。', 403)
+        desktop.open()
+        res.writeHead(204, { 'X-Huiguang-Launch': '1' })
+        return res.end()
+      }
       if (req.method === 'GET' || req.method === 'HEAD') {
         const name = path === '/' ? '/index.html' : path
+        if (isSea() && name === '/node-license.txt') {
+          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
+          return res.end(Buffer.from(getAsset('node-license.txt')))
+        }
         if (!files.test(name)) throw new Failure('未找到该资源。', 404)
-        const file = await readFile(new URL('../public' + name, import.meta.url))
+        const file = isSea()
+          ? Buffer.from(getAsset(name.slice(1)))
+          : await readFile(new URL('../public' + name, import.meta.url))
         res.writeHead(200, { 'Content-Type': types[name.split('.').at(-1)], 'Content-Length': file.length })
         res.end(file)
         return
@@ -100,6 +121,18 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now } 
         )
       purge()
       const session = sessions.get(id)
+      if (desktop) {
+        desktop.touch()
+        if (path === '/api/desktop/ping') return respond({ ok: true })
+        if (path === '/api/desktop/quit') {
+          if ([...sessions.values()].some((s) => s.pending))
+            throw new Failure('还有请求正在处理，请稍后再退出。', 409)
+          sessions.clear()
+          setSession('')
+          res.once('finish', desktop.quit)
+          return respond({ stopped: true })
+        }
+      }
       if (path === '/api/connect') {
         const key = typeof input.key === 'string' ? input.key.trim() : ''
         if (!/^sk-[a-zA-Z0-9_-]{12,500}$/.test(key) || key.startsWith('sk-admin-'))
@@ -126,7 +159,8 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now } 
         setSession('')
         return respond({ connected: false })
       }
-      if (path === '/api/session') return respond({ connected: !!session, models: session?.available })
+      if (path === '/api/session')
+        return respond({ connected: !!session, models: session?.available, desktopVersion: desktop?.version })
       if (!session) throw new Failure('请先配置 API Key，会话空闲 60 分钟后自动过期。', 401)
       if (session.pending >= 4) throw new Failure('当前请求较多，请稍后重试。', 429)
       active = session
@@ -181,7 +215,7 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now } 
   return server
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (!isSea() && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3000)
   const host = process.env.HOST || (process.env.CODEX_PREVIEW_HOST ? '0.0.0.0' : '127.0.0.1')
   const publicOrigin =

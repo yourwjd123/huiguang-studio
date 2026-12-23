@@ -41,3 +41,34 @@ jobs:
         run: |
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           gh release upload "$GITHUB_REF_NAME" packaging/dist/*
+
+  verify:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, file: Windows-x64.exe }
+          - { os: windows-11-arm, file: Windows-arm64.exe }
+          - { os: macos-15, file: macOS-arm64.zip }
+          - { os: macos-15-intel, file: macOS-x64.zip }
+          - { os: ubuntu-24.04, file: Linux-x64.tar.gz }
+          - { os: ubuntu-24.04-arm, file: Linux-arm64.tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    # GitHub limits access to drafts to users with push access. Only the
+    # download step receives the temporary token, never the binary being tested.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch release package and checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.file }}
+        run: gh release download "$GITHUB_REF_NAME" --pattern "*-$PACKAGE" --pattern "SHA256SUMS.txt" --dir downloaded
+      - name: Verify native launcher
+        run: node packaging/smoke.mjs downloaded

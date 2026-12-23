@@ -1896,3 +1896,26 @@ body:has(#hg-overlay:not([hidden])) {
     width: min(100%, max(770px, 150dvh - 285px + 2 * var(--side)));
   }
 }
+#hg-studio .hg-stopped {
+  min-height: 100dvh;
+  padding: 32px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+}
+#hg-studio.hg-local [data-act='quit']:hover {
+  color: var(--darkpop);
+}
+@container hg-view (max-width: 407px) {
+  #hg-studio.hg-local #hg-key-name {
+    display: none;
+  }
+  #hg-studio.hg-local #hg-key-short {
+    display: inline;
+  }
+  #hg-studio.hg-local .hg-account {
+    gap: 4px;
+  }
+}

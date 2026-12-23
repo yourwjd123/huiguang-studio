@@ -766,14 +766,17 @@ el('file').addEventListener('change', () => {
   upload(files, uploadPurpose).catch(report)
 })
 document.addEventListener('dragover', (e) => {
+  if (state.scene === 'stopped') return
   if (e.dataTransfer.types.includes('Files')) e.preventDefault()
 })
 document.addEventListener('drop', (e) => {
+  if (state.scene === 'stopped') return
   if (!e.dataTransfer.files.length) return
   e.preventDefault()
   if (el('overlay').hidden) upload([...e.dataTransfer.files], pick || 'replace').catch(report)
 })
 document.addEventListener('paste', (e) => {
+  if (state.scene === 'stopped') return
   if (!el('overlay').hidden || !e.clipboardData.files.length) return
   e.preventDefault()
   upload([...e.clipboardData.files], pick || 'replace').catch(report)
@@ -1176,9 +1179,47 @@ setInterval(() => {
   if (!document.hidden && state.scene === 'jobs' && connected && el('overlay').hidden) refresh().catch(report)
 }, 60000)
 
+let desktopChannel, heartbeat
+function showStopped() {
+  connected = false
+  state.scene = 'stopped'
+  el('token').value = ''
+  clearInterval(heartbeat)
+  desktopChannel?.close()
+  document.title = '已退出绘光'
+  const panel = make('main', 'hg-stopped')
+  panel.append(
+    make('h2', '', '已退出绘光'),
+    make('p', '', '本地服务已关闭，密钥已清除。你可以关闭此标签页了。'),
+    make('p', 'hg-hint', '下次双击绘光即可重新打开工作台。')
+  )
+  host.replaceChildren(panel)
+}
+function desktopControls(version) {
+  host.classList.add('hg-local')
+  act('quit').hidden = false
+  el('license').hidden = false
+  el('license').textContent = '绘光 v' + version + ' · 运行环境许可'
+  if ('BroadcastChannel' in window) {
+    desktopChannel = new BroadcastChannel('huiguang-desktop')
+    desktopChannel.onmessage = (event) => {
+      if (event.data === 'quit') showStopped()
+    }
+  }
+  // This heartbeat only keeps the local process alive, never the API key.
+  heartbeat = setInterval(() => request('desktop/ping').catch(() => {}), 30000)
+}
+
 async function action(name, b) {
   const job = jobs.get(jobId)
   switch (name) {
+    case 'quit':
+      if (confirm('退出绘光并清除本次会话的密钥？本机作品会保留，已提交的批处理仍会继续。')) {
+        await request('desktop/quit')
+        desktopChannel?.postMessage('quit')
+        showStopped()
+      }
+      break
     case 'theme':
       state.theme = b.dataset.next
       document.documentElement.style.colorScheme = state.theme
@@ -1455,6 +1496,7 @@ host.addEventListener('change', (e) => {
   if (key === 'style') hintForOptimizer()
 })
 document.addEventListener('keydown', (e) => {
+  if (state.scene === 'stopped') return
   if (e.isComposing) return
   if (!el('overlay').hidden) {
     if (e.key === 'Escape') {
@@ -1524,6 +1566,8 @@ async function init() {
   } catch {
     storageWarning()
   }
-  session(await request('session'))
+  const status = await request('session')
+  session(status)
+  if (status.desktopVersion) desktopControls(status.desktopVersion)
 }
 init().catch(report)

@@ -1,5 +1,6 @@
 const ns = 'http://www.w3.org/2000/svg'
 const icons = {
+  power: 'M12 2.5v9M6.1 5.8a9 9 0 1 0 11.8 0',
   wallet:
     'M19 7H5a2 2 0 0 1-.3-4L17 2v5M3 5v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2M21 11h-4.5a2.5 2.5 0 0 0 0 5H21m-4.3-2.5h.1',
   receipt: 'M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2Zm4 6h6m-6 4h4',
