@@ -1,21 +1,27 @@
-# Windows x64 单文件打包
+# Windows x64 轻量版打包
 
-在 Linux x64 构建机上准备 Node.js 24、npm、curl、tar、xz 和 unzip。在仓库根目录执行以下命令。
+使用 Windows 10 或 11 x64、Node.js 24、npm 和 Windows 自带的 .NET Framework 编译器。在仓库根目录执行以下命令。
 
-```sh
+```powershell
 npm test
 npm ci --prefix packaging
-npm run build --prefix packaging
+npm run build --prefix packaging -- win-x64
+node packaging/smoke.mjs packaging/dist
 ```
 
-构建脚本从 Node.js 官网下载 26.15.1 LTS，核对 [SHA-256](node-sha256.txt)。Linux x64 上的 Node.js 仅作为编译器使用。脚本将 Windows x64 运行环境、许可、服务端代码、界面和图片打包成一个 `packaging/dist/Huiguang-Studio-版本号-Windows-x64.exe`，并打印 SHA-256。
+构建产物为 `packaging/dist/Huiguang-Studio-Lite-版本号-Windows-x64.exe`。构建缓存位于 `packaging/.build/`，可用 `HUIGUANG_BUILD` 指定其他目录。运行测试前请退出已打开的绘光，让出本机 37671 端口。测试使用临时用户目录，会联网下载并校验 Windows x64 运行环境，无需 OpenAI API Key。
 
-缓存和临时文件位于 `packaging/.build/`，也可通过 `HUIGUANG_BUILD` 指定其他目录。构建机无需 OpenAI API Key。程序内嵌了 Node.js 的许可文本，可用 `--license` 查看。
+## 运行方式
 
-## 验证和发布
+- [Launcher.cs](Launcher.cs) 编译为 x64 Windows GUI 程序，使用系统 .NET Framework，通过 `CreateNoWindow` 启动后台 Node.js 进程。浏览器地址只接受本机回环地址。
+- [build.mjs](build.mjs) 把前端资源和服务代码打包进启动器。轻量版首次运行点击「开始」后，从 Node.js 官网下载固定版本的 ZIP，验证归档、可执行文件和许可的 SHA-256，仅提取 `node.exe` 和 `LICENSE`。应用和运行环境保存在当前用户的 `%LOCALAPPDATA%\Huiguang-Studio`。更新运行环境时一并更新 [runtime.json](runtime.json)，可核对[官方文件摘要](https://nodejs.org/dist/v26.15.1/SHASUMS256.txt)。
+- [desktop.js](../server/desktop.js) 通过同源连接感知网页的关闭。最后一条连接断开 2.5 秒后关闭本地服务。浏览器未连入时，等待上限为 90 秒。自建服务不启用这个退出机制。
+- `--version` 显示版本，`--license` 查看已安装的运行环境许可。`--no-open` 用于自动化测试，首次使用会自动执行「开始」，启动后不打开浏览器。`--offline` 禁止启动器下载运行环境。该选项不改变工作台向 OpenAI 发送请求的行为。
 
-在 GitHub 新建与版本号匹配的 Release 草稿。推送对应的 `v版本号` 标签后，[发布工作流](../.github/workflows/portable.yml) 会构建 Windows x64 程序，只将这一个文件上传至草稿。Windows 验证任务会从草稿重新下载，核对文件摘要并测试启动、首页、会话、重复启动和退出。验证完成后，在发布说明里写入 SHA-256 并发布草稿。
+## 发布
 
-也可在 Windows x64 本机执行 `node packaging/smoke.mjs 文件所在目录 SHA256值`。该验证脚本供开发使用，用户运行成品时无需安装 Node.js。
+后续升级仅构建和发布 Windows x64 轻量版。v1.2.0 是最后一个同时提供完整包的版本。
 
-参考 [Node.js 单文件应用](https://nodejs.org/docs/latest-v26.x/api/single-executable-applications.html) 和 [Node.js 26.15.1 的官方校验清单](https://nodejs.org/dist/v26.15.1/SHASUMS256.txt)。
+1. 更新根目录 `package.json` 的版本号。在 GitHub 新建同名 `v版本号` 的 Release 草稿。
+2. 推送对应标签。[发布工作流](../.github/workflows/portable.yml) 在 Windows x64 上测试启动器，验证首次配置、重复启动、刷新、关页退出、离线重启和缓存校验。
+3. 工作流把通过测试的文件上传到草稿，再从 GitHub 下载并比对 SHA-256。将摘要写入发布说明后发布草稿。也可以先在 main 上手动运行工作流，只构建和测试。
