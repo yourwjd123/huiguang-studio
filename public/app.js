@@ -1167,7 +1167,7 @@ function showStopped() {
   const panel = make('main', 'hg-stopped')
   panel.append(
     make('h2', '', '已退出绘光'),
-    make('p', '', '本地服务已关闭，密钥已清除。你可以关闭此标签页了。'),
+    make('p', '', '本地服务已关闭，已记住的连接会保留。你可以关闭此标签页了。'),
     make('p', 'hg-hint', '下次双击绘光即可重新打开工作台。')
   )
   host.replaceChildren(panel)
@@ -1217,7 +1217,7 @@ async function action(name, b) {
   const job = jobs.get(jobId)
   switch (name) {
     case 'quit':
-      if (confirm('退出绘光并清除本次会话的密钥？本机作品会保留，已提交的批处理仍会继续。')) {
+      if (confirm('退出绘光？已记住的连接和本机作品会保留，已提交的批处理仍会继续。')) {
         await request('desktop/quit')
         desktopChannel?.postMessage('quit')
         showStopped()
@@ -1607,7 +1607,16 @@ async function init() {
   } catch {
     storageWarning()
   }
-  await ready(await loadSession, [...works.values()])
+  const desktopVersion = await loadSession
+  if (desktopVersion && ui.auth.image?.generation) {
+    state.model = ui.auth.image.generation
+    state.channel = ui.auth.image.route
+    controls()
+  }
+  if (ui.auth.vaultError) notice(ui.auth.vaultError, true)
+  else if (ui.auth.image?.remember || (ui.auth.text?.mode === 'independent' && ui.auth.text.remember))
+    log('接口设置', '已从本机 Windows 凭据管理器恢复连接。')
+  await ready(desktopVersion, [...works.values()])
   let syncing = false
   const sync = async () => {
     if (syncing || document.hidden || running || panelOpen() || state.scene === 'stopped') return
@@ -1617,6 +1626,7 @@ async function init() {
       try {
         if (!status.text && localStorage.getItem('hg-text-off') === 'true') status.text = { mode: 'off' }
       } catch {}
+      if (status.vaultError && !ui.auth.vaultError) notice(status.vaultError, true)
       if (state.scene !== 'stopped') connectionStatus()
       if (
         !running &&

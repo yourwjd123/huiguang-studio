@@ -78,6 +78,7 @@ internal static class BuildInfo {
 `
 )
 copyFileSync(join(import.meta.dirname, 'Launcher.cs'), join(stage, 'Launcher.cs'))
+copyFileSync(join(import.meta.dirname, 'Vault.cs'), join(stage, 'Vault.cs'))
 const name = 'Huiguang-Studio-Lite-' + version + '-Windows-x64.exe'
 const binary = join(stage, name)
 execFileSync(
@@ -95,7 +96,8 @@ execFileSync(
     '-resource:app.mjs.gz,StudioApp',
     '-out:' + name,
     'BuildInfo.cs',
-    'Launcher.cs'
+    'Launcher.cs',
+    'Vault.cs'
   ],
   { cwd: stage, stdio: 'inherit' }
 )

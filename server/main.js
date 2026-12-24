@@ -1,3 +1,4 @@
+import { remembered } from './remember.js'
 import { configure, summary, optimizeText, compatibleImages } from './connections.js'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -46,6 +47,7 @@ function checkOrigin(req, publicOrigin) {
 }
 
 export function studio({ transport = fetch, publicOrigin = '', now = Date.now, desktop } = {}) {
+  const memory = desktop?.vault ? remembered(desktop.vault) : null
   let updating = false
   const sessions = new Map()
   function purge() {
@@ -124,7 +126,16 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
             (value ? '' : '; Max-Age=0')
         )
       purge()
-      const session = sessions.get(id)
+      let session = sessions.get(id)
+      const revision = memory?.revision
+      const install = (value) => {
+        const token = randomBytes(32).toString('hex')
+        sessions.delete(id)
+        sessions.set(token, value)
+        setSession(token)
+      }
+      const pending = () => [...sessions.values()].some((s) => s.pending)
+      if (memory?.busy) throw new Failure('正在更新凭据，请稍后重试。', 409)
       async function emit(data) {
         if (res.destroyed) throw new Failure('已断开连接。', 499)
         if (!res.headersSent)
@@ -161,7 +172,21 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
           return respond({ stopped: true })
         }
       }
-      if (path === '/api/session') return respond({ ...summary(session), desktopVersion: desktop?.version })
+      if (path === '/api/session') {
+        if (memory && !session && !updating) {
+          if (sessions.size >= 100) throw new Failure('临时会话已满。', 503)
+          const saved = await memory.read()
+          if (saved.image || saved.text) {
+            session = { ...saved, used: now(), pending: 0 }
+            install(session)
+          } else if (saved.vaultError) session = saved
+        }
+        return respond({
+          ...summary(session),
+          vaultError: session?.vaultError,
+          desktopVersion: desktop?.version
+        })
+      }
       if (updating) throw new Failure('正在安装更新。', 409)
       if (path === '/api/connect' || path === '/api/probe') {
         const start = Date.now()
@@ -176,16 +201,29 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
         if (path === '/api/probe') return respond({ verified, listed, ms: Date.now() - start })
         if (session?.pending) throw new Failure('请等待当前请求完成。', 409)
         if (sessions.size >= 100 && !session) throw new Failure('临时会话已满。', 503)
-        const token = randomBytes(32).toString('hex')
         const next = { ...session, [target]: channel, used: now(), pending: 0 }
         if (target === 'image') next.available = available
-        sessions.delete(id)
-        sessions.set(token, next)
-        setSession(token)
-        return respond(input.target ? summary(next) : { connected: true, models: available })
+        if (memory) {
+          await memory.change(revision, async () => {
+            if (pending() || updating) throw new Failure('请等待当前任务完成。', 409)
+            next.vaultError = await memory.save(target, channel, input.remember !== false)
+            sessions.clear()
+            install(next)
+          })
+        } else install(next)
+        return respond(
+          input.target
+            ? { ...summary(next), vaultError: next.vaultError }
+            : { connected: true, models: available }
+        )
       }
       if (path === '/api/disconnect') {
-        if (session?.pending) throw new Failure('请等待当前请求完成。', 409)
+        if (session?.pending || (memory && pending())) throw new Failure('请等待当前请求完成。', 409)
+        if (memory)
+          await memory.change(revision, async () => {
+            sessions.clear()
+            await memory.clear()
+          })
         sessions.delete(id)
         setSession('')
         return respond({ connected: false })
@@ -196,7 +234,13 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
       active = session
       active.used = now()
       active.pending++
-      if (path === '/api/optimize') return respond(await optimizeText(session, input, signal, transport))
+      if (path === '/api/optimize') {
+        const result = await optimizeText(session, input, signal, transport)
+        const viaImage = input.style === 'describe' && input.useImageKey === true
+        if (!viaImage && session.text) await memory?.success(session, 'text')
+        if (viaImage || session.text?.config.mode !== 'independent') await memory?.success(session, 'image')
+        return respond(result)
+      }
       const custom = session.image.config.provider === 'custom'
       if (custom && path !== '/api/images') throw new Failure('自定义图片接口不支持批处理。', 403)
       const api = createProvider(session.image.key, signal, transport)
@@ -204,12 +248,15 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
         case '/api/images':
           if (custom) await compatibleImages(session.image, input, signal, transport, emit)
           else await api.images(input, emit)
+          await memory?.success(session, 'image', { generation: input.model, route: 'direct' })
           break
         case '/api/results':
           await api.results(input.id, emit)
           break
         case '/api/batches':
-          return respond(await api.submit(input))
+          const batch = await api.submit(input)
+          await memory?.success(session, 'image', { generation: input.model, route: 'batch' })
+          return respond(batch)
         case '/api/batch':
           return respond(await api.status(input.id))
         case '/api/cancel':

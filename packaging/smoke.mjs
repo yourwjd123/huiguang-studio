@@ -46,9 +46,14 @@ const root = join(stage, 'Huiguang-Studio')
 const nodeDir = join(root, 'runtime', 'node-' + runtime.version + '-win-x64')
 const node = join(nodeDir, 'node.exe')
 const app = join(root, 'app', version, 'studio.mjs')
-const env = { ...process.env, LOCALAPPDATA: stage, NODE_OPTIONS: '--invalid-option-to-test-clean-start' }
+const env = {
+  ...process.env,
+  LOCALAPPDATA: stage,
+  HUIGUANG_TEST_ID: randomUUID(),
+  NODE_OPTIONS: '--invalid-option-to-test-clean-start'
+}
 
-async function run(offline, check) {
+async function run(offline, check, expected = {}) {
   const args = offline ? ['--no-open', '--offline'] : ['--no-open']
   const child = spawn(binary, args, { cwd: stage, env, stdio: 'inherit' })
   const done = once(child, 'exit')
@@ -68,7 +73,7 @@ async function run(offline, check) {
         await wait(250)
       }
     }
-    assert.deepEqual(session, { connected: false, desktopVersion: version })
+    assert.deepEqual(session, { connected: false, desktopVersion: version, ...expected })
     await check()
     const timeout = setTimeout(() => child.kill(), 12000)
     try {
@@ -102,17 +107,26 @@ await run(false, async () => {
   const second = await post('desktop/watch')
   await wait(3000)
   assert.equal((await post('session')).desktopVersion, version)
+  const stored = await post('connect', { target: 'text', mode: 'off' })
+  assert.equal(stored.text.mode, 'off')
   await second.cancel()
 })
 console.log('First setup, license, duplicate, reload, last-tab close and process exit passed')
 const installed = statSync(node).mtimeMs
 const bundled = hash(app)
 writeFileSync(app, 'broken cached app')
-await run(true, async () => {
-  assert.equal(statSync(node).mtimeMs, installed, 'Cached runtime unexpectedly changed')
-  assert.equal(hash(app), bundled, 'Damaged app was not repaired')
-  assert.equal((await post('desktop/quit')).stopped, true)
-})
+await run(
+  true,
+  async () => {
+    assert.equal(statSync(node).mtimeMs, installed, 'Cached runtime unexpectedly changed')
+    assert.equal(hash(app), bundled, 'Damaged app was not repaired')
+    assert.deepEqual(await post('disconnect'), { connected: false })
+    assert.deepEqual(await post('session'), { connected: false, desktopVersion: version })
+    assert.equal((await post('desktop/quit')).stopped, true)
+  },
+  { text: { mode: 'off' } }
+)
+console.log('Windows vault save, restart, restore and full deletion passed')
 console.log('Offline restart, cache reuse, app repair and manual quit passed')
 // Exercise the bundled helper, file replacement and automatic relaunch
 // with a local copy of this exact build and an isolated user profile.

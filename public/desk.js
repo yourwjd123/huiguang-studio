@@ -496,7 +496,9 @@ async function checkUpdate() {
         '<div class="changelog">' +
         esc(info.notes) +
         '</div></div>' +
-        note('更新将校验并自动重启工作台，已保存的作品会保留。请先保存草稿，重启后需重新连接 API。') +
+        note(
+          '更新将校验并自动重启工作台，已保存的作品会保留。请先保存草稿，仅本次会话使用的密钥需重新输入。'
+        ) +
         '</div>' +
         foot(
           m(mb(info.size)) + space + btn('close', '稍后') + btn('install', i('download') + '更新并重启', true)

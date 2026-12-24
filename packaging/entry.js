@@ -1,3 +1,4 @@
+import { windowsVault } from './vault.js'
 import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -10,9 +11,11 @@ const launcher = process.env.HUIGUANG_LAUNCHER
 if (process.argv[2] === '--apply-update') {
   await replaceLauncher(launcher, process.argv[3], process.argv[4])
 } else {
+  const vault = launcher ? windowsVault() : null
   try {
     const services = launcher
       ? {
+          vault,
           store: localStore(
             process.cwd(),
             () => pickFolder(launcher),
@@ -41,6 +44,8 @@ if (process.argv[2] === '--apply-update') {
       services,
       open: (url) => console.log('OPEN ' + url)
     })
+    if (!server) vault?.close()
+    else server.once('close', () => vault?.close())
     if (server) {
       const stop = () => {
         server.close()
@@ -50,6 +55,7 @@ if (process.argv[2] === '--apply-update') {
       process.once('SIGTERM', stop)
     }
   } catch (error) {
+    vault?.close()
     console.error(error.message)
     process.exitCode = 1
   }

@@ -181,11 +181,17 @@ internal static class Studio
         start.EnvironmentVariables.Remove("NODE_PATH");
         using (var server = Process.Start(start))
         {
-            server.StandardInput.Close();
+            server.StandardInput.AutoFlush = true;
             server.BeginErrorReadLine();
             string line;
             while ((line = server.StandardOutput.ReadLine()) != null)
             {
+                if (line == "HG-DONE") { server.StandardInput.Close(); continue; }
+                if (line.StartsWith("HG-VAULT ", StringComparison.Ordinal))
+                {
+                    server.StandardInput.WriteLine(Vault.Handle(line, noOpen));
+                    continue;
+                }
                 if (!Regex.IsMatch(line, @"^OPEN http://127\.0\.0\.1:[0-9]{1,5}/$")) continue;
                 bool hidden = CheckServerWindow(server);
                 if (noOpen)

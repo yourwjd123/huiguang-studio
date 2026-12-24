@@ -158,18 +158,27 @@ export function settings(tab = 'image') {
       tabs +
       '<div class="api4body">' +
       content +
+      (ui.version && !off
+        ? check(
+            'api-remember',
+            isText && !independent ? '记住文本设置（共用图片密钥）' : '在此 Windows 账户记住此连接和密钥',
+            saved?.remember !== false
+          )
+        : '') +
       restricted +
       '<div id="testResult" hidden role="status"></div>' +
       (!off
         ? note(
             selected === 'custom'
               ? '只向你信任的服务商提交密钥。修改接口地址需重新输入密钥。'
-              : '密钥仅用于本次会话。检测连接只查询模型列表，不发起付费生成。'
+              : ui.version
+                ? '验证通过并保存后，下次启动自动恢复。检测连接不会保存密钥。'
+                : '密钥仅用于本次会话。检测连接只查询模型列表，不发起付费生成。'
           )
         : '') +
       (auth || ui.version
         ? pair(
-            auth ? btn('disconnect', '断开并清除全部密钥') : '',
+            auth || ui.version ? btn('disconnect', '断开并清除全部密钥') : '',
             ui.version ? '<a target="_blank" rel="noopener" href="/node-license.txt">运行环境许可</a>' : ''
           )
         : '') +
@@ -184,6 +193,7 @@ export function settings(tab = 'image') {
     async function submit(save, signal) {
       const payload = {
         target: tab,
+        remember: off || !!$('#api-remember')?.checked,
         provider: selected,
         mode: isText ? (off ? 'off' : independent ? 'independent' : 'shared') : 'image',
         key: $('#api-password')?.value.trim(),
@@ -214,13 +224,17 @@ export function settings(tab = 'image') {
           }
           ui.session(status)
           closePanel()
-          const msg = off
-            ? '已关闭文本增强。'
-            : status[tab]?.verified === false
-              ? '已保存设置，访问权限未验证。'
-              : name + ' 已连接。'
+          const msg =
+            status.vaultError ||
+            (off
+              ? '已关闭文本增强。'
+              : status[tab]?.verified === false
+                ? payload.remember
+                  ? '首次成功调用后记住此连接。'
+                  : '本次会话使用，访问权限未验证。'
+                : name + (ui.version && payload.remember ? ' 已连接，设置已记住。' : ' 已连接。'))
           log('接口设置', msg)
-          ui.notice(msg)
+          ui.notice(msg, !!status.vaultError)
         } else {
           result.className = status.listed ? 'green' : 'accent'
           result.textContent =
@@ -273,9 +287,20 @@ export function settings(tab = 'image') {
       probe: (_, s) => submit(false, s),
       save: (_, s) => submit(true, s),
       async disconnect() {
-        ui.session(await request('disconnect'))
+        if (
+          ui.version &&
+          !confirm(
+            '断开图片和文本连接，并从当前 Windows 凭据管理器删除绘光记住的全部密钥和连接设置？作品和提示词会保留。'
+          )
+        )
+          return
+        const status = await request('disconnect')
+        try {
+          localStorage.removeItem('hg-text-off')
+        } catch {}
+        ui.session(status)
         closePanel()
-        ui.notice('已清除会话密钥。')
+        ui.notice('已断开并清除全部密钥。')
       }
     })
     const share = $('[data-do=share]')

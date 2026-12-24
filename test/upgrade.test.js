@@ -23,13 +23,15 @@ const image = {
   count: 1,
   prompts: ['mountains']
 }
-async function client(t) {
+async function client(t, vault) {
   const { fetcher } = mockTransport()
   const calls = []
   const server = studio({
+    desktop: vault ? { vault, version: 'test' } : undefined,
     transport: async (url, opts) => {
       if (url.startsWith('https://api.openai.com/')) return fetcher(url, opts)
       calls.push({ url, ...opts })
+      if (url === 'https://restricted.example/v1/models') return new Response(null, { status: 403 })
       if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-model' }] })
       if (url.endsWith('/chat/completions'))
         return Response.json({ choices: [{ message: { content: '增强结果' } }] })
@@ -184,4 +186,92 @@ test('update accepts only newer stable x64 Lite, verifies download and rolls bac
   assert.equal(await readFile(target, 'utf8'), 'old')
   await replaceLauncher(target, (await stage()).temp, hash, async (file) => assert.equal(file, target))
   assert.deepEqual(await readFile(target), bytes)
+})
+
+function fakeVault() {
+  const data = new Map()
+  return {
+    data,
+    async read(k) {
+      return structuredClone(data.get(k))
+    },
+    async write(k, v) {
+      if (v) data.set(k, structuredClone(v))
+      else data.delete(k)
+    }
+  }
+}
+test('desktop vault remembers independent providers only on save, never sends keys back, clears all', async (t) => {
+  const v = fakeVault()
+  const first = await client(t, v)
+  const cfg = {
+    target: 'image',
+    provider: 'custom',
+    base: 'https://provider.example/v1',
+    key: 'image-secret',
+    model: 'test-model',
+    edit: true,
+    mask: true
+  }
+  await first.post('probe', cfg)
+  assert.equal(v.data.size, 0)
+  await first.post('connect', cfg)
+  await first.post('connect', {
+    target: 'text',
+    provider: 'deepseek',
+    key: 'text-secret',
+    model: 'test-model'
+  })
+  await first.post('connect', { ...cfg, base: 'http://invalid.example' }, 400)
+  assert.equal(v.data.size, 2)
+  const { post, calls } = await client(t, v)
+  const status = await post('session')
+  assert.equal(status.image.mask, true)
+  assert.equal(status.image.base, cfg.base)
+  assert.equal(status.text.provider, 'deepseek')
+  assert.equal(calls.length, 0)
+  await post('images', image)
+  assert.equal(calls.at(-1).headers.Authorization, 'Bearer image-secret')
+  await post('optimize', { style: 'refine', prompt: '海边' })
+  assert.equal(calls.at(-1).headers.Authorization, 'Bearer text-secret')
+  await post('disconnect')
+  assert.equal(v.data.size, 0)
+  assert.equal((await post('session')).connected, false)
+  assert.equal((await (await client(t, v)).post('session')).text, undefined)
+})
+test('restricted key waits for a successful call and opt-out removes the saved entry', async (t) => {
+  const v = fakeVault()
+  const { post } = await client(t, v)
+  const cfg = {
+    target: 'image',
+    provider: 'custom',
+    model: 'test-model',
+    base: 'https://restricted.example/v1',
+    key: 'image-secret',
+    restricted: true
+  }
+  await post('connect', cfg)
+  await post('images', {}, 400)
+  assert.equal(v.data.size, 0)
+  await post('images', image)
+  assert.equal(v.data.get('image').key, cfg.key)
+  await post('connect', { ...cfg, remember: false })
+  await post('images', image)
+  assert.equal(v.data.size, 0)
+})
+test('shared mode stores no duplicate key, switching off removes independent key, model and route restore', async (t) => {
+  const v = fakeVault()
+  const { post } = await client(t, v)
+  await post('connect', { target: 'image', key: token })
+  await post('connect', { target: 'text', mode: 'shared', model: 'gpt-4.1-mini' })
+  assert.equal(v.data.get('text').key, undefined)
+  await post('batches', image)
+  const second = await client(t, v)
+  const { image: cfg } = await second.post('session')
+  assert.equal(cfg.generation, '25s')
+  assert.equal(cfg.route, 'batch')
+  await second.post('optimize', { style: 'refine', prompt: '雨天' })
+  await second.post('connect', { target: 'text', mode: 'off' })
+  assert.equal(v.data.get('text').config.mode, 'off')
+  assert.equal(v.data.get('text').key, undefined)
 })
