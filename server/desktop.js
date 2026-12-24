@@ -29,7 +29,14 @@ function activate(port) {
   })
 }
 
-export async function startDesktop({ version, port = firstPort, open, idleMs = 90000, closeMs = 2500 }) {
+export async function startDesktop({
+  version,
+  port = firstPort,
+  open,
+  services = {},
+  idleMs = 90000,
+  closeMs = 2500
+}) {
   let timer
   let stopping = false
   const views = new Set()
@@ -38,6 +45,7 @@ export async function startDesktop({ version, port = firstPort, open, idleMs = 9
     if (!stopping && !views.size) timer = setTimeout(desktop.quit, delay).unref()
   }
   const desktop = {
+    ...services,
     version,
     open() {
       if (stopping) return

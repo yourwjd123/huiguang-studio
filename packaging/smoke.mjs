@@ -1,7 +1,7 @@
 // Runs the Windows x64 Lite launcher with a fresh, isolated user cache.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,13 +16,18 @@ const origin = 'http://127.0.0.1:37671'
 const hash = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 const file = 'Huiguang-Studio-Lite-' + version + '-Windows-x64.exe'
 assert.equal(process.platform + '-' + process.arch, 'win32-x64')
-assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith('.exe')).sort(), [file])
+assert.deepEqual(
+  readdirSync(dir)
+    .filter((name) => name.endsWith('.exe'))
+    .sort(),
+  [file]
+)
 
-async function post(route) {
+async function post(route, data = {}) {
   const response = await fetch(origin + '/api/' + route, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Huiguang': '1' },
-    body: '{}',
+    body: JSON.stringify(data),
     signal: AbortSignal.timeout(15000)
   })
   assert.equal(response.status, 200)
@@ -85,6 +90,10 @@ await run(false, async () => {
   assert.match(await (await fetch(origin)).text(), /<title>绘光/)
   assert.match(await (await fetch(origin + '/node-license.txt')).text(), /Copyright Node.js contributors/)
   assert.equal((await fetch(origin + '/art/0.webp')).status, 200)
+  assert.deepEqual(await post('local', { op: 'config' }), {})
+  for (const asset of ['desk.js', 'desk.css', 'panels.js', 'annotate.js']) {
+    assert.equal((await fetch(origin + '/' + asset)).status, 200)
+  }
   const view = await post('desktop/watch')
   assert.match(Buffer.from((await view.read()).value).toString(), /ready/)
   execFileSync(binary, ['--no-open', '--offline'], { cwd: stage, env, timeout: 20000 })
@@ -105,6 +114,33 @@ await run(true, async () => {
   assert.equal((await post('desktop/quit')).stopped, true)
 })
 console.log('Offline restart, cache reuse, app repair and manual quit passed')
+// Exercise the bundled helper, file replacement and automatic relaunch
+// with a local copy of this exact build and an isolated user profile.
+const target = join(stage, '绘光 update.exe')
+const temp = target + '.' + randomUUID() + '.part'
+writeFileSync(target, 'old')
+writeFileSync(temp, bytes)
+const updateEnv = { ...env, HUIGUANG_LAUNCHER: target, HUIGUANG_NO_OPEN: '1' }
+delete updateEnv.NODE_OPTIONS
+execFileSync(node, [app, '--apply-update', temp, hash(binary)], { cwd: root, env: updateEnv, timeout: 40000 })
+assert.equal(hash(target), hash(binary))
+assert.ok(!existsSync(temp))
+let relaunched = false
+for (let i = 0; i < 100; i++) {
+  try {
+    const status = await post('session')
+    assert.equal(status.desktopVersion, version)
+    relaunched = true
+    break
+  } catch (e) {
+    if (e.cause?.code !== 'ECONNREFUSED') throw e
+  }
+  await wait(250)
+}
+assert.ok(relaunched, 'Restarted server unavailable')
+assert.equal((await post('desktop/quit')).stopped, true)
+await wait(1500)
+console.log('Bundled update helper replaced the launcher and restarted the workbench')
 writeFileSync(node, 'broken cached runtime')
 await run(true)
 console.log('Refused an invalid cached runtime')

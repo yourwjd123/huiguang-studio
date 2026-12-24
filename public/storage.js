@@ -1,12 +1,14 @@
-// Only artwork blobs and job metadata. Keys and API credentials are never
+// Local artwork, prompts and job metadata. Keys and API credentials are never
 // passed to the storage layer.
 let opening
 function open() {
   if (!opening)
     opening = new Promise((resolve, reject) => {
-      const req = indexedDB.open('huiguang', 1)
+      const req = indexedDB.open('huiguang', 2)
       req.onupgradeneeded = () => {
-        for (const name of ['art', 'jobs']) req.result.createObjectStore(name, { keyPath: 'id' })
+        for (const name of ['art', 'jobs', 'history', 'hiddenFiles'])
+          if (!req.result.objectStoreNames.contains(name))
+            req.result.createObjectStore(name, { keyPath: 'id' })
       }
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)

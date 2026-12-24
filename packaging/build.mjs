@@ -16,17 +16,34 @@ const output = join(import.meta.dirname, 'dist')
 mkdirSync(work, { recursive: true })
 mkdirSync(output, { recursive: true })
 const stage = mkdtempSync(join(work, 'stage-'))
-const compiler = process.env.CSC || join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
+const compiler =
+  process.env.CSC || join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const nodeFolder = 'node-' + runtime.version + '-win-x64'
 const url = 'https://nodejs.org/dist/' + runtime.version + '/' + nodeFolder + '.zip'
 const publicFiles = [
-  'index.html', 'style.css', 'logo.svg', 'app.js', 'api.js', 'models.js', 'icons.js', 'pictures.js',
-  'storage.js', 'zip.js', ...Array.from({ length: 8 }, (_, i) => 'art/' + i + '.webp')
+  'index.html',
+  'style.css',
+  'logo.svg',
+  'app.js',
+  'api.js',
+  'models.js',
+  'icons.js',
+  'pictures.js',
+  'storage.js',
+  'desk.css',
+  'desk.js',
+  'panels.js',
+  'annotate.js',
+  'zip.js',
+  ...Array.from({ length: 8 }, (_, i) => 'art/' + i + '.webp')
 ]
-const assets = Object.fromEntries(publicFiles.map((name) => [
-  name, readFileSync(join(import.meta.dirname, '..', 'public', name)).toString('base64')
-]))
+const assets = Object.fromEntries(
+  publicFiles.map((name) => [
+    name,
+    readFileSync(join(import.meta.dirname, '..', 'public', name)).toString('base64')
+  ])
+)
 const { outputFiles } = await build({
   entryPoints: [join(import.meta.dirname, 'entry.js')],
   bundle: true,
@@ -40,7 +57,9 @@ const { outputFiles } = await build({
 const app = outputFiles[0].contents
 writeFileSync(join(stage, 'app.mjs.gz'), gzipSync(app, { level: 9 }))
 writeFileSync(join(stage, 'studio.ico'), windowsIcon())
-writeFileSync(join(stage, 'BuildInfo.cs'), `
+writeFileSync(
+  join(stage, 'BuildInfo.cs'),
+  `
 using System.Reflection;
 [assembly: AssemblyTitle("绘光 · 图片工作台")]
 [assembly: AssemblyProduct("Huiguang Studio")]
@@ -56,14 +75,29 @@ internal static class BuildInfo {
     public const string LicenseHash = "${runtime.licenseSha256}";
     public const string AppHash = "${hash(app)}";
 }
-`)
+`
+)
 copyFileSync(join(import.meta.dirname, 'Launcher.cs'), join(stage, 'Launcher.cs'))
 const name = 'Huiguang-Studio-Lite-' + version + '-Windows-x64.exe'
 const binary = join(stage, name)
-execFileSync(compiler, [
-  '-nologo', '-target:winexe', '-platform:x64', '-optimize+', '-codepage:65001',
-  '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', '-r:System.IO.Compression.dll',
-  '-win32icon:studio.ico', '-resource:app.mjs.gz,StudioApp', '-out:' + name, 'BuildInfo.cs', 'Launcher.cs'
-], { cwd: stage, stdio: 'inherit' })
+execFileSync(
+  compiler,
+  [
+    '-nologo',
+    '-target:winexe',
+    '-platform:x64',
+    '-optimize+',
+    '-codepage:65001',
+    '-r:System.Windows.Forms.dll',
+    '-r:System.Drawing.dll',
+    '-r:System.IO.Compression.dll',
+    '-win32icon:studio.ico',
+    '-resource:app.mjs.gz,StudioApp',
+    '-out:' + name,
+    'BuildInfo.cs',
+    'Launcher.cs'
+  ],
+  { cwd: stage, stdio: 'inherit' }
+)
 copyFileSync(binary, join(output, name))
 console.log(name, hash(readFileSync(binary)))

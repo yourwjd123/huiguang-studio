@@ -1,3 +1,4 @@
+import { configure, summary, optimizeText, compatibleImages } from './connections.js'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -18,7 +19,7 @@ const types = {
   svg: 'image/svg+xml'
 }
 const files =
-  /^\/(?:index\.html|(?:app|api|models|storage|zip|pictures|icons)\.js|style\.css|logo\.svg|art\/[0-7]\.webp)$/
+  /^\/(?:index\.html|(?:app|api|models|storage|zip|pictures|icons|desk|panels|annotate)\.js|(?:style|desk)\.css|logo\.svg|art\/[0-7]\.webp)$/
 
 async function parse(req, limit) {
   if (!req.headers['content-type']?.startsWith('application/json'))
@@ -45,9 +46,10 @@ function checkOrigin(req, publicOrigin) {
 }
 
 export function studio({ transport = fetch, publicOrigin = '', now = Date.now, desktop } = {}) {
+  let updating = false
   const sessions = new Map()
   function purge() {
-    for (const [id, s] of sessions) if (now() - s.used >= ttl) sessions.delete(id)
+    for (const [id, s] of sessions) if (!s.pending && now() - s.used >= ttl) sessions.delete(id)
   }
   const cleanup = setInterval(purge, 60000)
   cleanup.unref()
@@ -104,7 +106,7 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
       const secure = checkOrigin(req, publicOrigin)
       const input = await parse(
         req,
-        ['/api/images', '/api/optimize', '/api/batches'].includes(path) ? maxBytes : 8192
+        ['/api/local', '/api/images', '/api/optimize', '/api/batches'].includes(path) ? maxBytes : 8192
       )
       const cookie = secure ? '__Host-hg' : 'hg'
       const id = req.headers.cookie
@@ -123,10 +125,35 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
         )
       purge()
       const session = sessions.get(id)
+      async function emit(data) {
+        if (res.destroyed) throw new Failure('已断开连接。', 499)
+        if (!res.headersSent)
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'X-Accel-Buffering': 'no' })
+        if (!res.write(JSON.stringify(data) + '\n')) await once(res, 'drain', { signal })
+      }
       if (desktop) {
         if (path === '/api/desktop/watch') return desktop.watch(res)
+        if (path === '/api/local' && desktop.store) return respond(await desktop.store(input))
+        if (path === '/api/update/check' && desktop.updates)
+          return respond(await desktop.updates.check(signal))
+        if (path === '/api/update/install' && desktop.updates) {
+          if (updating || [...sessions.values()].some((s) => s.pending))
+            throw new Failure('请先等待当前任务结束。', 409)
+          updating = true
+          try {
+            const staged = await desktop.updates.download(input.version, signal, emit)
+            signal.throwIfAborted()
+            await desktop.restart(staged)
+            res.once('finish', desktop.quit)
+            await emit({ type: 'end' })
+            return res.end()
+          } catch (e) {
+            updating = false
+            throw e
+          }
+        }
         if (path === '/api/desktop/quit') {
-          if ([...sessions.values()].some((s) => s.pending))
+          if (updating || [...sessions.values()].some((s) => s.pending))
             throw new Failure('还有请求正在处理，请稍后再退出。', 409)
           sessions.clear()
           setSession('')
@@ -134,55 +161,53 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
           return respond({ stopped: true })
         }
       }
-      if (path === '/api/connect') {
-        const key = typeof input.key === 'string' ? input.key.trim() : ''
-        if (!/^sk-[a-zA-Z0-9_-]{12,500}$/.test(key) || key.startsWith('sk-admin-'))
-          throw new Failure('请输入有效的普通 OpenAI API Key，勿使用管理密钥。')
-        const api = createProvider(key, AbortSignal.any([signal, AbortSignal.timeout(25000)]), transport)
-        let available
-        try {
-          available = await api.models()
-        } catch (err) {
-          if (err.status !== 403 || input.restricted !== true) throw err
-          // A restricted key can be used without the optional models.read scope.
-          available = null
-        }
+      if (path === '/api/session') return respond({ ...summary(session), desktopVersion: desktop?.version })
+      if (updating) throw new Failure('正在安装更新。', 409)
+      if (path === '/api/connect' || path === '/api/probe') {
+        const start = Date.now()
+        const result = await configure(
+          input,
+          session,
+          AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+          transport
+        )
         if (signal.aborted || res.destroyed) return
+        const { target, channel, available, verified, listed } = result
+        if (path === '/api/probe') return respond({ verified, listed, ms: Date.now() - start })
+        if (session?.pending) throw new Failure('请等待当前请求完成。', 409)
         if (sessions.size >= 100 && !session) throw new Failure('临时会话已满。', 503)
         const token = randomBytes(32).toString('hex')
+        const next = { ...session, [target]: channel, used: now(), pending: 0 }
+        if (target === 'image') next.available = available
         sessions.delete(id)
-        sessions.set(token, { key, used: now(), available, pending: 0 })
+        sessions.set(token, next)
         setSession(token)
-        return respond({ connected: true, models: available })
+        return respond(input.target ? summary(next) : { connected: true, models: available })
       }
       if (path === '/api/disconnect') {
+        if (session?.pending) throw new Failure('请等待当前请求完成。', 409)
         sessions.delete(id)
         setSession('')
         return respond({ connected: false })
       }
-      if (path === '/api/session')
-        return respond({ connected: !!session, models: session?.available, desktopVersion: desktop?.version })
-      if (!session) throw new Failure('请先配置 API Key，会话空闲 60 分钟后自动过期。', 401)
+      if (!session || (!session.image && path !== '/api/optimize'))
+        throw new Failure('请先配置 API Key，会话空闲 60 分钟后自动过期。', 401)
       if (session.pending >= 4) throw new Failure('当前请求较多，请稍后重试。', 429)
       active = session
       active.used = now()
       active.pending++
-      const api = createProvider(session.key, signal, transport)
-      async function emit(data) {
-        if (res.destroyed) throw new Failure('已断开连接。', 499)
-        if (!res.headersSent)
-          res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'X-Accel-Buffering': 'no' })
-        if (!res.write(JSON.stringify(data) + '\n')) await once(res, 'drain', { signal })
-      }
+      if (path === '/api/optimize') return respond(await optimizeText(session, input, signal, transport))
+      const custom = session.image.config.provider === 'custom'
+      if (custom && path !== '/api/images') throw new Failure('自定义图片接口不支持批处理。', 403)
+      const api = createProvider(session.image.key, signal, transport)
       switch (path) {
         case '/api/images':
-          await api.images(input, emit)
+          if (custom) await compatibleImages(session.image, input, signal, transport, emit)
+          else await api.images(input, emit)
           break
         case '/api/results':
           await api.results(input.id, emit)
           break
-        case '/api/optimize':
-          return respond(await api.optimize(input))
         case '/api/batches':
           return respond(await api.submit(input))
         case '/api/batch':
@@ -202,7 +227,7 @@ export function studio({ transport = fetch, publicOrigin = '', now = Date.now, d
           ? err.message
           : err instanceof SyntaxError
             ? '无法解析数据。'
-            : '服务连接中断或超时。请先核对 OpenAI 用量或批次，再决定是否重试。'
+            : '服务连接中断或超时。请先核对服务商用量或批次，再决定是否重试。'
       if (res.headersSent) res.end(JSON.stringify({ type: 'error', error }) + '\n')
       else respond({ error }, status)
     } finally {

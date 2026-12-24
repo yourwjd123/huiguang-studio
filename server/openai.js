@@ -168,8 +168,8 @@ export function createProvider(key, signal, transport = fetch) {
   }
   return {
     models: async () => (await json('/models')).data.map((m) => m.id).filter((m) => m.startsWith('gpt-')),
-    async optimize(input) {
-      const result = await json('/responses', promptRequest(input))
+    async optimize(input, configured = false) {
+      const result = await json('/responses', promptRequest(input, configured))
       const text = result.output
         ?.flatMap((item) => item.content || [])
         .filter((item) => item.type === 'output_text')

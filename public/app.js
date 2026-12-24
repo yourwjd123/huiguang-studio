@@ -1,8 +1,33 @@
+import {
+  setupDesk,
+  ui,
+  connectionStatus,
+  ready,
+  activity,
+  log,
+  blocked,
+  library,
+  folders,
+  panelOpen,
+  closePanel,
+  rememberPrompts,
+  savePicture
+} from './desk.js'
+import { settings, enhance, canSee } from './panels.js'
+import {
+  begin,
+  clearDrawing,
+  setupDraw,
+  updateDrawing,
+  hasInstructions,
+  directives,
+  exportMask
+} from './annotate.js'
 import { icon } from './icons.js'
-import { models, textModels, quote, validSize, supportsBatch, sizes } from './models.js'
+import { models, quote, validSize, supportsBatch, sizes } from './models.js'
 import { request, streaming } from './api.js'
 import { db } from './storage.js'
-import { decodeFile, imageData, maskData, fromBase64, download, suffix, sourceBlob } from './pictures.js'
+import { decodeFile, imageData, fromBase64, download, suffix, sourceBlob } from './pictures.js'
 import { zip } from './zip.js'
 
 const host = document.getElementById('hg-studio')
@@ -10,7 +35,7 @@ const q = (selector) => host.querySelector(selector)
 const all = (selector) => Array.from(host.querySelectorAll(selector))
 const el = (name) => q('#hg-' + name)
 const act = (name) => q('[data-act="' + name + '"]')
-const ns = 'http://www.w3.org/2000/svg'
+
 all('[data-i]').forEach((i) => i.replaceWith(icon(i.dataset.i)))
 all('button,select,input[type="range"],input[type="checkbox"]').forEach((b) =>
   b.classList.add('cursor-interaction')
@@ -61,21 +86,18 @@ const initial = {
 }
 const state = { ...initial }
 const pic = el('image'),
-  prompt = el('prompt'),
-  ink = el('ink')
+  prompt = el('prompt')
 
 let connected = false,
   pick = '',
   filter = 'all',
   jobId = 0,
-  mask = false,
   refs = [],
   sampleIndex = 0
 let drafts = { text: prompts[0], edit: edits[0] },
   oldDraft = null,
   toastTimer,
-  lastFocus,
-  drawing
+  lastFocus
 let recordedFunds = null
 const dims = (pair) => (pair[0] ? pair.join(' × ') : '自动尺寸')
 const chosen = (attribute, value) =>
@@ -104,7 +126,14 @@ const cash = new Intl.NumberFormat('en-US', {
 })
 const dollars = (micros) => cash.format(micros / 1000000)
 
+function custom() {
+  return ui.auth.image?.provider === 'custom'
+}
+function allowed(key) {
+  return !custom() || !!ui.auth.image[key]
+}
 function estimate() {
+  if (custom()) return { known: false, count: state.count }
   return quote(
     { ...state, size: sizes[state.aspect] },
     state.channel === 'batch' ? el('extras').childElementCount + 1 : 1
@@ -113,7 +142,11 @@ function estimate() {
 function updateEstimate() {
   const cost = estimate()
   const preview = el('cost')
-  preview.textContent = cost.known ? '≈ ' + dollars(cost.total) : '待定 · 查看原因'
+  preview.textContent = custom()
+    ? '请查看服务商定价'
+    : cost.known
+      ? '≈ ' + dollars(cost.total)
+      : '待定 · 查看原因'
   el('savings').hidden = state.channel !== 'batch'
   el('savings').textContent = cost.known ? '比实时省 ' + dollars(cost.total) : '出图费省 50%'
   preview.classList.toggle('hg-unpriced', !cost.known)
@@ -198,7 +231,7 @@ function buttonLabel() {
       ? '提交批处理 · ' + n + ' 张'
       : (state.mode === 'text' ? '生成' : '编辑') + (state.count > 1 ? ' ' + state.count + ' 张' : '图片')
   btn.disabled =
-    !prompt.value.trim() ||
+    !(prompt.value.trim() || (state.mode === 'edit' && hasInstructions())) ||
     (state.channel === 'batch' && all('#hg-extras textarea').some((x) => !x.value.trim())) ||
     !el('busy').hidden
   btn.querySelector('kbd').hidden = state.channel === 'batch'
@@ -209,10 +242,36 @@ function fillPrompt(text) {
   drafts[state.mode] = text
   if (prompt.value !== text) prompt.value = text
   oldDraft = null
-  act('enhance').querySelector('span').textContent = '优化提示词'
+  act('revert').hidden = true
   buttonLabel()
 }
 function controls() {
+  if (custom()) {
+    state.channel = 'direct'
+    if (!allowed('edit')) state.mode = 'text'
+  }
+  const noBatch = custom() ? '自定义图片 API 不支持批处理，请切换到官方接口。' : ''
+  for (const b of [
+    q('[data-channel=batch]'),
+    ...['refresh', 'newjob', 'restore', 'jobresult', 'cancelJob', 'retrieve'].map(act)
+  ])
+    blocked(b, noBatch)
+  for (const b of [act('balance'), act('estimate')])
+    blocked(b, custom() ? '第三方接口请查看服务商定价。' : '')
+  for (const b of [q('[data-mode=edit]'), act('edit')])
+    blocked(b, !allowed('edit') ? '请在自定义 API 设置中启用图片编辑。' : '')
+  blocked(act('mask'), !allowed('mask') ? '该接口未启用蒙版。' : '')
+  el('model').disabled = custom()
+  el('custom-limit').hidden = !custom()
+  el('custom-limit').textContent =
+    '自定义接口不支持批处理和官方计费功能。' + (!allowed('edit') ? '当前未启用图片编辑。' : '')
+  act('enhance').hidden = act('reverse').hidden = ui.auth.text?.mode === 'off'
+  blocked(act('reverse'), canSee() ? '' : '请先配置支持视觉的文本模型。')
+  el('stream').disabled = custom()
+  if (custom()) el('stream').checked = false
+  el('stream').title = custom() ? '自定义接口未启用渐进预览。' : ''
+  if (custom()) state.model = '25s'
+
   chosen('mode', state.mode)
   chosen('channel', state.channel)
   chosen('aspect', state.aspect)
@@ -284,36 +343,6 @@ function setSize() {
   close()
   controls()
 }
-function point(e) {
-  const r = ink.getBoundingClientRect()
-  return [
-    Math.round((1000 * (e.clientX - r.left)) / r.width),
-    Math.round((1000 * (e.clientY - r.top)) / r.width)
-  ].join(' ')
-}
-ink.addEventListener('pointerdown', (e) => {
-  if (!mask || running) return
-  ink.setPointerCapture(e.pointerId)
-  drawing = document.createElementNS(ns, 'path')
-  for (const [a, v] of Object.entries({
-    d: 'M' + point(e) + 'l.01 .01',
-    stroke: 'var(--tone)',
-    'stroke-width': el('brush').value,
-    fill: 'none',
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round'
-  }))
-    drawing.setAttribute(a, v)
-  ink.append(drawing)
-  act('undo').disabled = false
-})
-ink.addEventListener('pointermove', (e) => {
-  if (drawing && mask) drawing.setAttribute('d', drawing.getAttribute('d') + ' L' + point(e))
-})
-ink.addEventListener('lostpointercapture', () => {
-  drawing = null
-})
-
 const works = new Map()
 const samples = photos.map((photo, i) => ({
   id: 's' + i,
@@ -352,13 +381,17 @@ function notice(message, isError = false) {
   )
 }
 function report(error) {
-  if (error.status === 401) session({ connected: false })
+  if (error.status === 401)
+    request('session')
+      .then(session)
+      .catch(() => {})
   const message =
     error.name === 'AbortError'
       ? '已停止等待，已发出的请求仍可能产生费用。'
       : error instanceof TypeError && /fetch|network/i.test(error.message)
         ? '网络中断，请核对 OpenAI 用量和批次状态。'
         : error.message
+  log('操作失败', message, '', 'info')
   if (el('overlay').hidden) notice(message, true)
   else {
     el('dialog-error').textContent = message
@@ -376,7 +409,7 @@ function dialog(which, title) {
 }
 function close() {
   if (el('overlay').hidden) return
-  el('token').value = ''
+
   el('overlay').hidden = true
   q('.hg-shell').inert = false
   if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true })
@@ -384,23 +417,23 @@ function close() {
 function session(status) {
   connected = status.connected
   available = status.models
-  el('key-name').textContent = connected ? '已连接' : '配置 API Key'
-  el('key-short').textContent = connected ? '已连接' : 'Key'
-  act('key').classList.toggle('is-connected', connected)
-  act('disconnect').hidden = !connected
-  const count = Object.values(models).filter((id) => available?.includes(id)).length
-  el('session-info').textContent = connected
-    ? available
-      ? '密钥已验证，模型列表中有 ' + count + ' 个匹配的图片模型。'
-      : '已连接受限密钥，模型列表未验证。'
-    : '请输入你自己项目的密钥。'
+  ui.auth = { ...status }
+  try {
+    if (!status.text && localStorage.getItem('hg-text-off') === 'true') ui.auth.text = { mode: 'off' }
+  } catch {}
+  connectionStatus()
+  el('key-name').textContent = 'API 设置'
+  if (!connected || custom()) recordedFunds = null
+  q('.hg-nav [data-page=jobs]').lastChild.textContent = ''
+  q('.hg-nav [data-page=jobs]').childNodes[1].textContent = custom() ? '批处理记录' : '批处理'
   for (const option of el('model').options) {
-    option.textContent =
-      models[option.value]
-        .replace('gpt-image-', 'GPT Image ')
-        .replace('-sunburst', ' · Sunburst')
-        .replace('-flare', ' · Flare') +
-      (available && !available.includes(models[option.value]) ? '（未列出）' : '')
+    option.textContent = custom()
+      ? status.image.model
+      : models[option.value]
+          .replace('gpt-image-', 'GPT Image ')
+          .replace('-sunburst', ' · Sunburst')
+          .replace('-flare', ' · Flare') +
+        (available && !available.includes(models[option.value]) ? '（未列出）' : '')
   }
   if (available && !available.includes(models[state.model])) {
     const match = Object.keys(models).find(
@@ -408,50 +441,17 @@ function session(status) {
     )
     if (match) state.model = match
   }
-  const preferred = textModels.find((id) => available?.includes(id))
-  if (preferred) el('text-model').value = preferred
-  if (!connected) recordedFunds = null
+  if (custom() && state.mode === 'edit' && !allowed('edit')) {
+    state.mode = 'text'
+    fillPrompt(drafts.text)
+  }
   controls()
-}
-function keyDialog() {
-  el('token').value = ''
-  el('restricted-field').hidden = true
-  el('restricted').checked = false
-  dialog('key', '配置 API Key')
-  if (!connected) el('token').focus()
+  paintJobs()
+  paint()
 }
 function requireKey() {
-  if (!connected) keyDialog()
+  if (!connected) settings()
   return connected
-}
-async function connect() {
-  const key = el('token').value.trim()
-  if (!key) throw new Error('请输入 API Key。')
-  const controller = new AbortController()
-  running = controller
-  el('token').disabled = true
-  act('disconnect').disabled = true
-  act('connect').disabled = true
-  act('connect').textContent = '正在连接…'
-  try {
-    const status = await request('connect', { key, restricted: el('restricted').checked }, controller.signal)
-    if (controller.signal.aborted) return
-    recordedFunds = null
-    session(status)
-    close()
-    notice('已连接，请核对模型和费用后提交。')
-  } catch (error) {
-    if (controller.signal.aborted) return
-    if (error.status === 403) el('restricted-field').hidden = false
-    throw error
-  } finally {
-    running = null
-    el('token').disabled = false
-    act('disconnect').disabled = false
-    act('connect').disabled = false
-    act('connect').textContent = '验证并连接'
-    buttonLabel()
-  }
 }
 
 function thumb(art) {
@@ -487,27 +487,16 @@ function recent() {
 function updateMask() {
   const editing = state.mode === 'edit'
   const original = state.id === sourceId
-  ink.toggleAttribute('hidden', !editing || !original || (!mask && !ink.children.length))
-  ink.classList.toggle('hg-finished', !mask)
-  el('maskbar').hidden = !mask
-  act('mask').setAttribute('aria-pressed', String(mask))
-  act('mask').querySelector('span').textContent = mask
-    ? '完成涂抹'
-    : ink.children.length
-      ? '调整蒙版'
-      : '涂抹蒙版'
-  el('badge').textContent = mask
-    ? '涂抹中'
-    : editing
-      ? original
-        ? '原图'
-        : '编辑结果'
-      : current().sample
-        ? '示例'
-        : current().upload
-          ? '本地图'
-          : '已生成'
-  act('undo').disabled = !ink.children.length
+  updateDrawing(editing && original)
+  el('badge').textContent = editing
+    ? original
+      ? '原图'
+      : '编辑结果'
+    : current().sample
+      ? '示例'
+      : current().upload
+        ? '本地图'
+        : '已生成'
   act('edit').hidden = editing
   act('again').hidden = editing
   el('compare-source').hidden = !editing || !resultId
@@ -530,7 +519,7 @@ function describeArt(art) {
   const frame = el('picture')
   frame.style.width = Math.min(1, r / 1.5) * 100 + '%'
   frame.style.height = Math.min(1, 1.5 / r) * 100 + '%'
-  ink.setAttribute('viewBox', '0 0 1000 ' + 1000 / r)
+
   pic.src = art.url
   pic.alt = art.title
   pic.style.objectPosition = art.id === 's0' ? '50% 37%' : 'center'
@@ -567,9 +556,7 @@ function paint() {
 function resetSource(id) {
   sourceId = id
   resultId = null
-  mask = false
-  drawing = null
-  ink.replaceChildren()
+  clearDrawing()
   refs = []
 }
 function selectArt(id, edit = false) {
@@ -601,7 +588,6 @@ function showMode(mode) {
   if (mode === state.mode) return
   if (mode === 'edit' && sourceId !== state.id && !resultId) resetSource(state.id)
   state.mode = mode
-  mask = false
   fillPrompt(drafts[mode])
   controls()
   paint()
@@ -696,6 +682,7 @@ function releaseUploads() {
   }
 }
 async function saveWork(art) {
+  await savePicture(art)
   insert(art)
   try {
     await db.put('art', art)
@@ -704,9 +691,10 @@ async function saveWork(art) {
   }
 }
 async function removeWork(id) {
-  if (!confirm('从本机永久删除这张作品？')) return
+  if (!confirm('从作品库移除此作品？已另存到文件夹的副本会保留。')) return
   const art = works.get(id)
   if (!art || art.sample) return
+  if (art.diskName) await db.put('hiddenFiles', { id: art.diskName })
   await db.remove('art', id).catch(storageWarning)
   URL.revokeObjectURL(art.url)
   works.delete(id)
@@ -734,6 +722,7 @@ function openFile(purpose) {
 }
 async function upload(files, purpose) {
   if (!files.length || running) return
+  if (!allowed('edit')) throw new Error('自定义接口未启用编辑。')
   const replace = purpose === 'replace'
   if (files.length + (replace ? 0 : refs.length + 1) > 16) throw new Error('原图和参考图总计不能超过 16 张。')
   const added = []
@@ -766,71 +755,21 @@ el('file').addEventListener('change', () => {
   upload(files, uploadPurpose).catch(report)
 })
 document.addEventListener('dragover', (e) => {
-  if (state.scene === 'stopped') return
+  if (state.scene === 'stopped' || panelOpen()) return
   if (e.dataTransfer.types.includes('Files')) e.preventDefault()
 })
 document.addEventListener('drop', (e) => {
-  if (state.scene === 'stopped') return
+  if (state.scene === 'stopped' || panelOpen()) return
   if (!e.dataTransfer.files.length) return
   e.preventDefault()
   if (el('overlay').hidden) upload([...e.dataTransfer.files], pick || 'replace').catch(report)
 })
 document.addEventListener('paste', (e) => {
-  if (state.scene === 'stopped') return
+  if (state.scene === 'stopped' || panelOpen()) return
   if (!el('overlay').hidden || !e.clipboardData.files.length) return
   e.preventDefault()
   upload([...e.clipboardData.files], pick || 'replace').catch(report)
 })
-
-function hintForOptimizer() {
-  const describe = el('style').value === 'describe'
-  el('opt-note').textContent = describe
-    ? '将把当前显示的图片发送至 OpenAI 反推提示词，按图像输入和文本输出另行计费。'
-    : '仅发送当前提示词和补充要求，按文本模型用量另行计费。可撤销替换。'
-  act('optimize').disabled = !describe && !prompt.value.trim()
-}
-function enhance() {
-  if (oldDraft !== null) {
-    fillPrompt(oldDraft)
-    return
-  }
-  if (!requireKey()) return
-  if (!prompt.value.trim()) el('style').value = 'describe'
-  hintForOptimizer()
-  dialog('enhance', '优化提示词')
-}
-async function optimize() {
-  if (running) return
-  const btn = act('optimize')
-  const style = el('style').value
-  const before = prompt.value
-  const data = {
-    model: el('text-model').value,
-    custom: el('instructions').value.trim(),
-    style,
-    mode: state.mode
-  }
-  const controller = new AbortController()
-  running = controller
-  btn.disabled = true
-  btn.textContent = '正在优化…'
-  try {
-    if (style === 'describe') data.source = await imageData(current())
-    else data.prompt = before
-    const { text } = await request('optimize', data, controller.signal)
-    if (text.length > 32000) throw new Error('优化后的提示词超过 32000 字符，原文已保留。')
-    fillPrompt(text)
-    oldDraft = before
-    act('enhance').querySelector('span').textContent = '撤销优化'
-    close()
-    prompt.focus()
-  } finally {
-    running = null
-    btn.disabled = false
-    btn.textContent = '开始优化'
-    buttonLabel()
-  }
-}
 
 function options() {
   const prompts = [prompt.value.trim()]
@@ -871,11 +810,15 @@ async function resultArt(record, opts, id) {
   }
 }
 function lock(value, batch) {
+  activity(value ? (batch ? '提交批处理' : '正在生成') : '')
   el('busy').hidden = !value
+  updateMask()
   q('.hg-settings').inert = value
   q('.hg-recent').inert = value
   q('.hg-top').inert = value
-  for (const area of all('.hg-result-bar,.hg-description,#hg-maskbar,#hg-selection,#hg-compare-source'))
+  for (const area of all(
+    '.hg-result-bar,.hg-description,#drawing-tools,#directives,#hg-selection,#hg-compare-source'
+  ))
     area.inert = value
   act('stop').hidden = batch
   el('loading').textContent = batch ? '正在提交批处理…' : '正在生成图片…'
@@ -886,6 +829,11 @@ async function run() {
   const input = options()
   const batch = state.channel === 'batch'
   const edit = state.mode === 'edit'
+  if (edit && directives())
+    input.prompts = input.prompts.map(
+      (p) =>
+        p + '\n按以下局部指令修改。坐标原点在左上，横纵按宽高百分比定位。不要绘制标注本身。\n' + directives()
+    )
   const cost = estimate()
   if (
     available &&
@@ -902,7 +850,6 @@ async function run() {
     return
   const controller = new AbortController()
   running = controller
-  mask = false
   updateMask()
   lock(true, batch)
   const created = []
@@ -911,12 +858,13 @@ async function run() {
     if (window.innerWidth < 700 || q('.hg-canvas').getBoundingClientRect().top < 0)
       q('.hg-results').scrollIntoView({ block: 'start' })
     if (edit) {
-      input.mask = await maskData(ink, works.get(sourceId).dims)
+      input.mask = allowed('mask') ? await exportMask(works.get(sourceId).dims) : undefined
       input.images = [await imageData(works.get(sourceId), !!input.mask)]
       for (const id of refs) input.images.push(await imageData(works.get(id)))
       if (input.images.reduce((sum, x) => sum + x.length, input.mask?.length || 0) > 47 * 1024 * 1024)
         throw new Error('请减少图片数量或缩小图片，编码后的总大小不能超过 47 MiB。')
     }
+    await rememberPrompts(input.prompts)
     if (batch) {
       const response = await request('batches', input, controller.signal)
       const { images, mask, ...params } = input
@@ -951,6 +899,7 @@ async function run() {
       },
       controller.signal
     )
+    log('图片生成', '已生成 ' + created.length + ' 张图片。')
     if (!importedOnlyInMemory) notice('已生成 ' + created.length + ' 张图片，已存入本机作品库。')
   } finally {
     if (tempURL) URL.revokeObjectURL(tempURL)
@@ -1043,10 +992,13 @@ function paintJobs() {
     card.append(info, stat, b)
     wrap.append(card)
   }
+  q('#desk-count').textContent = custom()
+    ? '批处理不可用'
+    : '批处理 ' + [...jobs.values()].filter(pending).length
   q('.hg-dot').hidden = ![...jobs.values()].some(pending)
 }
 async function refresh() {
-  if (refreshing || !connected || running) return
+  if (custom() || refreshing || !connected || running) return
   refreshing = true
   act('refresh').disabled = true
   try {
@@ -1062,7 +1014,7 @@ async function refresh() {
     }
   } finally {
     paintJobs()
-    act('refresh').disabled = false
+    act('refresh').disabled = custom()
     refreshing = false
   }
 }
@@ -1183,7 +1135,7 @@ let desktopChannel, desktopView
 function showStopped() {
   connected = false
   state.scene = 'stopped'
-  el('token').value = ''
+
   desktopView?.abort()
   desktopChannel?.close()
   document.title = '已退出绘光'
@@ -1198,8 +1150,7 @@ function showStopped() {
 function desktopControls(version) {
   host.classList.add('hg-local')
   act('quit').hidden = false
-  el('license').hidden = false
-  el('license').textContent = '绘光 v' + version + ' · 运行环境许可'
+
   if ('BroadcastChannel' in window) {
     desktopChannel = new BroadcastChannel('huiguang-desktop')
     desktopChannel.onmessage = (event) => {
@@ -1254,15 +1205,19 @@ async function action(name, b) {
       rememberUI()
       break
     case 'key':
-      keyDialog()
+      settings()
       break
-    case 'connect':
-      await connect()
+    case 'folders':
+      folders()
       break
-    case 'disconnect':
-      session(await request('disconnect'))
-      close()
-      notice('已清除本次会话的密钥。')
+    case 'prompts':
+      await library()
+      break
+    case 'reverse':
+      enhance('describe')
+      break
+    case 'revert':
+      if (oldDraft !== null) fillPrompt(oldDraft)
       break
     case 'close':
       close()
@@ -1323,9 +1278,6 @@ async function action(name, b) {
     case 'enhance':
       enhance()
       break
-    case 'optimize':
-      await optimize()
-      break
     case 'clear':
       fillPrompt('')
       prompt.focus()
@@ -1354,7 +1306,6 @@ async function action(name, b) {
       showMode('edit')
       break
     case 'original':
-      mask = false
       state.id = state.id === sourceId ? resultId : sourceId
       paint()
       break
@@ -1376,20 +1327,11 @@ async function action(name, b) {
     case 'uploadMain':
       openFile('replace')
       break
+    case 'mark':
     case 'mask':
-    case 'done':
-      mask = name === 'mask' && !mask
-      if (mask) {
-        state.id = sourceId
-        paint()
-        q('.hg-canvas').scrollIntoView({ block: 'nearest' })
-        notice('在原图上涂抹想修改的区域。')
-      }
-      updateMask()
-      break
-    case 'undo':
-      ink.lastElementChild?.remove()
-      updateMask()
+      state.id = sourceId
+      paint()
+      begin(name)
       break
     case 'download': {
       const art = current()
@@ -1491,7 +1433,6 @@ async function handleClick(e) {
     } else if (d.result) {
       state.id = d.result
       if (state.mode === 'edit') resultId = state.id
-      mask = false
       paint()
     } else if (d.filter) {
       filter = d.filter
@@ -1520,10 +1461,9 @@ host.addEventListener('change', (e) => {
     state[key] = e.target.value
     controls()
   }
-  if (key === 'style') hintForOptimizer()
 })
 document.addEventListener('keydown', (e) => {
-  if (state.scene === 'stopped') return
+  if (state.scene === 'stopped' || panelOpen()) return
   if (e.isComposing) return
   if (!el('overlay').hidden) {
     if (e.key === 'Escape') {
@@ -1534,10 +1474,6 @@ document.addEventListener('keydown', (e) => {
       if (e.target === el('funds')) {
         e.preventDefault()
         rememberFunds()
-      }
-      if (e.target === el('token')) {
-        e.preventDefault()
-        act('connect').click()
       }
       if (e.target === el('batch-id')) {
         e.preventDefault()
@@ -1566,7 +1502,35 @@ document.addEventListener('keydown', (e) => {
 })
 
 async function init() {
-  for (const id of textModels) el('text-model').add(new Option(id, id))
+  setupDesk({
+    notice,
+    session,
+    current,
+    prompt,
+    mode: () => state.mode,
+    works: () => [...works.values()],
+    restore: insert,
+    repaint: recent,
+    apply(value) {
+      const before = prompt.value
+      fillPrompt(value)
+      oldDraft = before
+      act('revert').hidden = false
+      closePanel()
+      prompt.focus()
+    },
+    restarting() {
+      closePanel()
+      desktopChannel?.postMessage('quit')
+      showStopped()
+      q('.hg-stopped h2').textContent = '更新已校验，正在重启绘光…'
+    }
+  })
+  setupDraw(() => {
+    buttonLabel()
+    updateMask()
+  }, allowed)
+
   for (const b of all('[data-tooltip]')) b.title = b.dataset.tooltip
   act('run').querySelector('kbd').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ ↵' : 'Ctrl ↵'
   try {
@@ -1583,10 +1547,13 @@ async function init() {
   selectArt('s0')
   recent()
   session({ connected: false })
-  const loadSession = request('session').then((status) => {
-    session(status)
-    if (status.desktopVersion) desktopControls(status.desktopVersion)
-  }).catch(report)
+  const loadSession = request('session')
+    .then((status) => {
+      session(status)
+      if (status.desktopVersion) desktopControls(status.desktopVersion)
+      return status.desktopVersion
+    })
+    .catch(report)
   try {
     const [saved, storedJobs] = await Promise.all([db.all('art'), db.all('jobs')])
     for (const work of saved) insert(work)
@@ -1597,6 +1564,34 @@ async function init() {
   } catch {
     storageWarning()
   }
-  await loadSession
+  await ready(await loadSession, [...works.values()])
+  let syncing = false
+  const sync = async () => {
+    if (syncing || document.hidden || running || panelOpen() || state.scene === 'stopped') return
+    syncing = true
+    try {
+      const status = await request('session')
+      try {
+        if (!status.text && localStorage.getItem('hg-text-off') === 'true') status.text = { mode: 'off' }
+      } catch {}
+      if (state.scene !== 'stopped') connectionStatus()
+      if (
+        !running &&
+        !panelOpen() &&
+        state.scene !== 'stopped' &&
+        JSON.stringify([status.image, status.text, status.models]) !==
+          JSON.stringify([ui.auth.image, ui.auth.text, ui.auth.models])
+      ) {
+        if (connected && !status.connected) log('会话', '连接已断开或已过期，请重新配置密钥。', '', 'info')
+        session(status)
+      }
+    } catch {
+      if (state.scene !== 'stopped') q('#desk-links').textContent = '本地服务连接中断'
+    } finally {
+      syncing = false
+    }
+  }
+  setInterval(sync, 30000)
+  window.addEventListener('focus', sync)
 }
 init().catch(report)

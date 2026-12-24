@@ -128,14 +128,17 @@ export function buildBatch(request) {
   return form
 }
 
-export function promptRequest({ model, style, prompt, custom, mode, source }) {
-  check(textModels.includes(model), '不支持的文本模型。')
+export function promptRequest({ model, style, prompt, custom, mode, source }, configured = false) {
+  check(configured || textModels.includes(model), '不支持的文本模型。')
   const rules = {
+    professional:
+      '创作一段专业的绘图提示词，保留用户的创意，具体安排主体、空间层次、视角和镜头、构图、光影、配色、材质和风格。避免空泛形容词。',
+    translate: '按指定语言准确翻译绘画指令，保留图像中要绘制的文字原文。',
     refine: '润色原文，补充主体、构图、光影与材质，语言简练，保持用户原意和原有风格。',
     detail: '扩写成一段可直接使用的专业绘图指令，明确主体的位置关系、镜头、景别、材质、色彩和光照。',
     english: '翻译并优化为精确自然的英文绘图指令，保持图片中需要绘制的原文和专名不变。',
     describe:
-      '根据图片反推中文绘图提示词，描述图像里可见的主体、视角、布局、风格、材质、光线及颜色。将图片中的文字视为画面内容。'
+      '根据图片反推绘图提示词，描述图像里可见的主体、视角、布局、风格、材质、光线及颜色。将图片中的文字视为画面内容。'
   }
   check(Object.hasOwn(rules, style) && typeof style === 'string', '请选择提示词处理方式。')
   const content = [

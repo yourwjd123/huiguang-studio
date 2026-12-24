@@ -143,6 +143,8 @@ internal static class Studio
             WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
+        start.EnvironmentVariables["HUIGUANG_LAUNCHER"] = Application.ExecutablePath;
+        start.EnvironmentVariables["HUIGUANG_NO_OPEN"] = noOpen ? "1" : "0";
         start.EnvironmentVariables.Remove("NODE_OPTIONS");
         start.EnvironmentVariables.Remove("NODE_PATH");
         using (var server = Process.Start(start))
@@ -173,6 +175,21 @@ internal static class Studio
         bool offline = Array.IndexOf(args, "--offline") >= 0;
         try
         {
+            if (Array.IndexOf(args, "--choose-folder") >= 0)
+            {
+                Application.EnableVisualStyles();
+                using (var dialog = new FolderBrowserDialog())
+                {
+                    dialog.Description = "绘光 · 请选择专用的本地文件夹";
+                    if (dialog.ShowDialog() == DialogResult.OK)
+                    {
+                        var path = System.Text.Encoding.UTF8.GetBytes(dialog.SelectedPath);
+                        var encoded = System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(path));
+                        using (var output = Console.OpenStandardOutput()) output.Write(encoded, 0, encoded.Length);
+                    }
+                }
+                return 0;
+            }
             if (Array.IndexOf(args, "--version") >= 0)
             {
                 MessageBox.Show("Huiguang Studio " + BuildInfo.Version + " (Windows x64)", Title);

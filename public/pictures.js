@@ -15,7 +15,7 @@ export function fromBase64(data) {
   return new Blob([bytes], { type: 'image/' + type })
 }
 
-function asDataURL(blob) {
+export function asDataURL(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result)
@@ -83,24 +83,6 @@ export async function imageData(art, normalize = false) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0)
   bitmap.close()
   return asDataURL(await png(canvas))
-}
-
-export async function maskData(ink, dims) {
-  if (!ink.children.length) return undefined
-  const canvas = surface(dims)
-  const ctx = canvas.getContext('2d')
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, ...dims)
-  ctx.scale(dims[0] / 1000, dims[0] / 1000)
-  ctx.globalCompositeOperation = 'destination-out'
-  ctx.lineCap = ctx.lineJoin = 'round'
-  for (const path of ink.children) {
-    ctx.lineWidth = Number(path.getAttribute('stroke-width'))
-    ctx.stroke(new Path2D(path.getAttribute('d')))
-  }
-  const file = await png(canvas)
-  if (file.size > 4 * 1024 * 1024) throw new Error('蒙版超过 4 MiB，请减少笔画或缩小原图。')
-  return asDataURL(file)
 }
 
 export function download(blob, name) {
