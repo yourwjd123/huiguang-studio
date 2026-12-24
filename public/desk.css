@@ -1476,3 +1476,23 @@ body:has(dialog[open]) {
   min-width: 0;
   flex: 1;
 }
+
+/* Keep short laptop screens scrollable without covering input fields. */
+@media (max-height: 860px) and (min-width: 760px) {
+  #hg-studio .hg-shell .hg-settings {
+    --row: 9px;
+    padding-block: 12px 15px;
+  }
+  #hg-studio .hg-settings .hg-field:has(> .hg-tiers) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+  }
+  #hg-studio .hg-settings .hg-field:has(> .hg-tiers) .hg-line {
+    display: contents;
+  }
+  #hg-studio #hg-tier-note { grid-area: 2 / 1 / 3 / 3; }
+  #hg-studio #hg-tier-note:empty { display: none; }
+  #hg-studio .hg-settings .hg-submit { position: static; }
+}

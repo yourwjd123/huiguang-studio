@@ -1898,3 +1898,11 @@ body:has(#hg-overlay:not([hidden])) {
     gap: 4px;
   }
 }
+#hg-studio .hg-ratios.hg-tiers {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#hg-studio .hg-ratios.hg-tiers button {
+  height: var(--size, 36px);
+  grid-template-rows: auto;
+  font-size: 13px;
+}

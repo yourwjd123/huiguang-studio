@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -137,10 +138,41 @@ internal static class Studio
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(uint processId);
+    [DllImport("kernel32.dll")]
+    private static extern bool FreeConsole();
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList([Out] uint[] ids, uint count);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    // Only touch a console owned by this child. Never hide a user's terminal.
+    private static bool CheckServerWindow(Process server)
+    {
+        if (!AttachConsole((uint)server.Id)) return Marshal.GetLastWin32Error() == 6; // no console
+        try
+        {
+            IntPtr window = GetConsoleWindow();
+            if (window == IntPtr.Zero || !IsWindowVisible(window)) return true;
+            uint[] ids = new uint[2];
+            if (GetConsoleProcessList(ids, 2) != 2 || Array.IndexOf(ids, (uint)server.Id) < 0)
+                return false;
+            ShowWindow(window, 0); // SW_HIDE
+            return !IsWindowVisible(window);
+        }
+        finally { FreeConsole(); }
+    }
+
     private static int Run(bool noOpen)
     {
         var start = new ProcessStartInfo(Node, "--use-env-proxy \"" + App + "\"") {
             WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.EnvironmentVariables["HUIGUANG_LAUNCHER"] = Application.ExecutablePath;
@@ -149,11 +181,22 @@ internal static class Studio
         start.EnvironmentVariables.Remove("NODE_PATH");
         using (var server = Process.Start(start))
         {
+            server.StandardInput.Close();
             server.BeginErrorReadLine();
             string line;
             while ((line = server.StandardOutput.ReadLine()) != null)
             {
-                if (noOpen || !Regex.IsMatch(line, @"^OPEN http://127\.0\.0\.1:[0-9]{1,5}/$")) continue;
+                if (!Regex.IsMatch(line, @"^OPEN http://127\.0\.0\.1:[0-9]{1,5}/$")) continue;
+                bool hidden = CheckServerWindow(server);
+                if (noOpen)
+                {
+                    if (!hidden)
+                    {
+                        server.Kill();
+                        throw new IOException("后台服务窗口检查失败。");
+                    }
+                    continue;
+                }
                 string url = line.Substring(5);
                 try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
                 catch (System.ComponentModel.Win32Exception)

@@ -19,6 +19,33 @@ export const sizes = {
   story: [864, 1536],
   auto: [0, 0]
 }
+// Keep exact aspect ratios and multiples of 16 within the API pixel budget.
+export const resolutions = {
+  '1K': sizes,
+  '2K': {
+    square: [2048, 2048],
+    land: [2304, 1536],
+    tall: [1536, 2304],
+    wide: [2304, 1296],
+    story: [1296, 2304]
+  },
+  '4K': {
+    square: [2880, 2880],
+    land: [3504, 2336],
+    tall: [2336, 3504],
+    wide: [3840, 2160],
+    story: [2160, 3840]
+  }
+}
+export function identifySize(pair) {
+  if (!validSize(pair) || !pair[0]) return { aspect: 'auto', tier: '1K' }
+  for (const [tier, table] of Object.entries(resolutions)) {
+    for (const [aspect, [w, h]] of Object.entries(table)) {
+      if (pair[0] === w && pair[1] === h) return { aspect, tier }
+    }
+  }
+  return { aspect: 'custom', tier: '1K', manual: pair }
+}
 export function validSize(pair) {
   if (!Array.isArray(pair) || pair.length !== 2) return false
   if (pair.every((n) => n === 0)) return true

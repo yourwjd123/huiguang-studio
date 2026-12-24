@@ -24,7 +24,7 @@ import {
   exportMask
 } from './annotate.js'
 import { icon } from './icons.js'
-import { models, quote, validSize, supportsBatch, sizes } from './models.js'
+import { models, quote, validSize, supportsBatch, sizes, resolutions, identifySize } from './models.js'
 import { request, streaming } from './api.js'
 import { db } from './storage.js'
 import { decodeFile, imageData, fromBase64, download, suffix, sourceBlob } from './pictures.js'
@@ -77,6 +77,7 @@ const initial = {
   id: 's0',
   count: 1,
   aspect: 'land',
+  tier: '1K',
   quality: '高',
   format: 'PNG',
   bg: '自动',
@@ -135,7 +136,7 @@ function allowed(key) {
 function estimate() {
   if (custom()) return { known: false, count: state.count }
   return quote(
-    { ...state, size: sizes[state.aspect] },
+    { ...state, size: outputSize() },
     state.channel === 'batch' ? el('extras').childElementCount + 1 : 1
   )
 }
@@ -171,7 +172,7 @@ function estimateDialog() {
   el('total').textContent = cost.known ? '≈ ' + dollars(cost.total) : '暂无法估算'
   q('#hg-quote-model span:first-child').textContent = getModel()
   q('#hg-quote-model span:last-child').textContent = edit ? '图片编辑' : '文生图'
-  el('quote-params').textContent = dims(sizes[state.aspect]) + ' · ' + qualityLabel(state.quality)
+  el('quote-params').textContent = dims(outputSize()) + ' · ' + qualityLabel(state.quality)
   el('quote-tokens').textContent = cost.known ? cost.tokens.toLocaleString('en-US') + ' tokens' : '生成后确定'
   el('quote-rate').textContent = '$' + cost.rate + ' / 百万 tokens'
   el('unit').textContent = cost.known ? dollars(cost.unit) : '—'
@@ -275,6 +276,21 @@ function controls() {
   chosen('mode', state.mode)
   chosen('channel', state.channel)
   chosen('aspect', state.aspect)
+  const manual = ['custom', 'auto'].includes(state.aspect)
+  chosen('tier', manual ? 'custom' : state.tier)
+  const [w, h] = outputSize()
+  const ratio = manual ? (w === h ? 'square' : w > h ? 'land' : 'tall') : state.aspect
+  for (const [tier, table] of Object.entries(resolutions)) {
+    const button = q('[data-tier="' + tier + '"]')
+    const pair = table[ratio]
+    button.disabled = !validSize(pair)
+    button.title = button.disabled ? '该尺寸超出接口限制' : dims(pair) + ' px'
+  }
+  el('tier-note').textContent = custom()
+    ? '以服务商支持的尺寸为准'
+    : !manual && state.tier === '4K' && Math.max(w, h) < 3840
+      ? '已按像素上限适配'
+      : ''
   const batch = state.channel === 'batch'
   const edit = state.mode === 'edit'
   q('.hg-desk').classList.toggle('hg-extra-space', batch || edit || state.advanced)
@@ -302,7 +318,7 @@ function controls() {
   el('bg').options[2].disabled = state.format === 'JPEG' || legacy
   el('complex-field').hidden = !state.model.startsWith('26')
   el('compress-field').hidden = state.format === 'PNG'
-  el('dims').textContent = dims(sizes[state.aspect])
+  el('dims').textContent = dims(outputSize())
   el('count').textContent = state.count
   act('minus').disabled = state.count <= 1
   act('plus').disabled = state.count >= 10
@@ -328,6 +344,19 @@ function extra() {
   input.focus()
   buttonLabel()
 }
+function outputSize() {
+  if (state.aspect === 'auto') return sizes.auto
+  if (state.aspect === 'custom') return state.manual
+  return resolutions[state.tier][state.aspect]
+}
+function saveSize() {
+  try {
+    localStorage.setItem('hg-size', JSON.stringify(outputSize()))
+  } catch {
+    storageWarning()
+  }
+  controls()
+}
 function setSize() {
   const w = el('width').valueAsNumber,
     h = el('height').valueAsNumber
@@ -337,11 +366,9 @@ function setSize() {
     el('size-hint').classList.add('hg-warning')
     return
   }
-  const same = Object.keys(sizes).find((k) => sizes[k][0] === w && sizes[k][1] === h)
-  sizes.custom = [w, h]
-  state.aspect = same || 'custom'
+  Object.assign(state, identifySize([w, h]))
   close()
-  controls()
+  saveSize()
 }
 const works = new Map()
 const samples = photos.map((photo, i) => ({
@@ -568,9 +595,7 @@ function selectArt(id, edit = false) {
   series = []
   if (art.sample) sampleIndex = Number(id.slice(1))
   if (!art.upload) {
-    const match = Object.keys(sizes).find((k) => dims(sizes[k]) === dims(art.dims))
-    if (!match && validSize(art.dims)) sizes.custom = art.dims
-    state.aspect = match || (validSize(art.dims) ? 'custom' : 'auto')
+    Object.assign(state, identifySize(art.dims))
     state.quality = art.quality || '自动'
     state.format = art.format
     if (art.model && Object.hasOwn(models, art.model)) {
@@ -777,7 +802,7 @@ function options() {
   return {
     mode: state.mode,
     model: state.model,
-    size: sizes[state.aspect],
+    size: outputSize(),
     quality: state.quality,
     format: state.format,
     bg: state.bg,
@@ -1242,7 +1267,7 @@ async function action(name, b) {
       controls()
       break
     case 'size': {
-      const [w, h] = sizes[state.aspect][0] ? sizes[state.aspect] : sizes.land
+      const [w, h] = outputSize()[0] ? outputSize() : sizes.land
       el('width').value = w
       el('height').value = h
       el('size-hint').textContent = '宽高均为 16 的倍数，最长边不超过 3840 px。'
@@ -1253,7 +1278,7 @@ async function action(name, b) {
     case 'auto':
       state.aspect = 'auto'
       close()
-      controls()
+      saveSize()
       break
     case 'apply':
       setSize()
@@ -1420,7 +1445,16 @@ async function handleClick(e) {
       if (swap) notice('当前批处理支持 GPT Image 2.5，已切换模型。')
     } else if (d.aspect) {
       state.aspect = d.aspect
-      controls()
+      saveSize()
+    } else if (d.tier === 'custom') {
+      await action('size', b)
+    } else if (d.tier) {
+      state.tier = d.tier
+      if (state.aspect === 'auto' || state.aspect === 'custom') {
+        const [w, h] = outputSize()
+        state.aspect = w === h ? 'square' : w > h ? 'land' : 'tall'
+      }
+      saveSize()
     } else if (d.sample) selectArt(d.sample, state.mode === 'edit')
     else if (d.art) {
       if (pick === 'pick') addReference(d.art)
@@ -1561,6 +1595,15 @@ async function init() {
     if (saved.length) selectArt(saved.sort(byRecent)[0].id)
     recent()
     paintJobs()
+  } catch {
+    storageWarning()
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('hg-size'))
+    if (validSize(saved)) {
+      Object.assign(state, identifySize(saved))
+      controls()
+    }
   } catch {
     storageWarning()
   }
