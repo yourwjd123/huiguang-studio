@@ -23,5 +23,5 @@ node packaging/smoke.mjs packaging/dist
 后续升级仅构建和发布 Windows x64 轻量版。v1.2.0 是最后一个同时提供完整包的版本。
 
 1. 更新根目录 `package.json` 的版本号。在 GitHub 新建同名 `v版本号` 的 Release 草稿。
-2. 推送对应标签。[发布工作流](../.github/workflows/portable.yml) 在 Windows x64 上测试启动器，验证首次配置、重复启动、刷新、关页退出、离线重启和缓存校验。
+2. 推送对应标签。[发布工作流](../.github/workflows/portable.yml) 在 Windows x64 上测试启动器，验证首次配置、重复启动、刷新、关页退出、离线重启、缓存校验和更新程序替换并重启。
 3. 工作流把通过测试的文件上传到草稿，再从 GitHub 下载并比对 SHA-256。将摘要写入发布说明后发布草稿。也可以先在 main 上手动运行工作流，只构建和测试。
